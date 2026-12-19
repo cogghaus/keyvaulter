@@ -1,0 +1,54 @@
+#!/bin/sh
+# pre-push: bump the patch version on main, THEN chain to the global hook.
+#
+# WHY THE CHAIN MATTERS, and why the naive version of this hook is dangerous:
+#
+# Setting `core.hooksPath = .githooks` REPLACES the global hook at G:/dev/_git-hooks/ rather than
+# adding to it. The global hook is what runs `gitleaks` as a HARD BLOCK on every push. So a repo
+# that opts into version bumping this way SILENTLY LOSES SECRET SCANNING. As of 2026-07-28 that
+# had happened to 11 of 17 repos under G:\dev.
+#
+# The second subtlety: git feeds the ref lines on STDIN. The original hook consumed them in a
+# `while read` loop, so anything chained afterwards would receive an empty stdin and scan nothing.
+# Capture stdin once, replay it to both consumers.
+#
+# Bump flow: first push of new work on main = bump + amend + ABORT; second push = ships. See
+# scripts/bump-version.mjs for the double-bump rule and docs/VERSIONING.md.
+#
+# Setup (must be run explicitly, and note it overrides the global hooksPath):
+#   git config core.hooksPath .githooks
+
+set -e
+
+STDIN_DATA=$(cat)
+
+# --- 1. version bump on main only ---------------------------------------------------
+# $3 of each stdin line is the remote ref. grep -qx so refs/heads/mainline never matches.
+if printf '%s\n' "$STDIN_DATA" | awk '{print $3}' | grep -qx 'refs/heads/main'; then
+  BUMP="$(git rev-parse --show-toplevel)/scripts/bump-version.mjs"
+  if [ -f "$BUMP" ]; then
+    # Exit 10 = bumped and amended the tip. Git has ALREADY fixed which commit SHA this push sends
+    # (before running this hook), so the amended commit would NOT be pushed: the remote would get the
+    # unbumped commit and local main would diverge. So abort, and let the retry push the bumped tip.
+    # The retry is safe: bump-version.mjs sees HEAD's version differs from origin and skips.
+    set +e
+    node "$BUMP" --amend
+    BUMP_RC=$?
+    set -e
+    if [ "$BUMP_RC" -eq 10 ]; then
+      echo "pre-push: version bumped and tip commit amended. Push aborted on purpose: run the same git push again." >&2
+      exit 1
+    elif [ "$BUMP_RC" -ne 0 ]; then
+      exit "$BUMP_RC"
+    fi
+  fi
+fi
+
+# --- 2. chain to the global hook (gitleaks HARD BLOCK + cleanup checks) --------------
+# Deliberately NOT guarded by `|| true`. If gitleaks finds a secret, this push must fail.
+GLOBAL="G:/dev/_git-hooks/pre-push"
+if [ -f "$GLOBAL" ]; then
+  printf '%s\n' "$STDIN_DATA" | sh "$GLOBAL" "$@"
+fi
+
+exit 0

@@ -1,0 +1,11 @@
+{
+  "infisical": {
+    "baseUrl": "https://infisical.example.com",
+    "projectId": "00000000-0000-0000-0000-000000000000",
+    "credsPath": "C:/path/to/infisical-creds.env",
+    "folders": ["folder-one", "folder-two"],
+    "defaultFolder": "folder-one",
+    "defaultEnvironment": "prod",
+    "environments": ["prod", "dev"]
+  }
+}

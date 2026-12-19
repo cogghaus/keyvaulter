@@ -1,0 +1,304 @@
+namespace Keyvaulter;
+
+/// <summary>Exit codes: 0 ok, 2 usage, 3 refused, 4 backend error.</summary>
+public sealed class App
+{
+    public const int Ok = 0;
+    public const int Usage = 2;
+    public const int Refused = 3;
+    public const int BackendError = 4;
+
+    private const string HelpText = """
+        keyvaulter (alias kv): hand a secret to your secrets store without pasting it in chat.
+
+        Usage:
+          keyvaulter add    -i [-n NAME] [-f FOLDER] [-e ENV] [-v VALUE | --clip | --stdin]
+          keyvaulter rotate -i  -n NAME  [-f FOLDER] [-e ENV] [-v VALUE | --clip | --stdin]
+          keyvaulter list   -i [-f FOLDER] [-e ENV]
+          keyvaulter remove -i  -n NAME  [-f FOLDER] [-e ENV] [--confirm NAME]
+          keyvaulter --version | --help
+
+        Targets:
+          -i, --infisical   Infisical (the only target today)
+
+        Value input (add, rotate); with none of these the value is prompted twice, hidden:
+          -v VALUE          pass the value (it lands in your shell history; a warning is printed)
+          --clip            read the Windows clipboard, then clear it
+          --stdin           read one line from redirected stdin
+
+        add without -n stores under PENDING_YYYYMMDD_HHMMSS and prints that name.
+        remove asks you to type the name again; --confirm NAME answers that for scripts.
+
+        Exit codes: 0 ok, 2 usage error, 3 refused, 4 backend error.
+        """;
+
+    private readonly IConsoleIO _io;
+    private readonly Func<KeyvaulterConfig> _loadConfig;
+    private readonly Func<KeyvaulterConfig, ISecretTarget> _createTarget;
+    private readonly Func<DateTime> _now;
+    private readonly string _version;
+
+    public App(
+        IConsoleIO io,
+        Func<KeyvaulterConfig> loadConfig,
+        Func<KeyvaulterConfig, ISecretTarget> createTarget,
+        Func<DateTime> localNow,
+        string version)
+    {
+        _io = io;
+        _loadConfig = loadConfig;
+        _createTarget = createTarget;
+        _now = localNow;
+        _version = version;
+    }
+
+    /// <summary>Secrets seen during one run; scrubbed from every message we print.</summary>
+    private readonly List<string> _known = new();
+
+    public async Task<int> RunAsync(string[] args, CancellationToken ct = default)
+    {
+        // Decided from argv, before parsing, so it holds on every path (usage errors included).
+        var clip = args.Contains("--clip");
+        try
+        {
+            WarnIfValueFlag(args);
+            return await RunCoreAsync(args, ct);
+        }
+        finally
+        {
+            if (clip) _io.ClearClipboard(); // idempotent
+        }
+    }
+
+    /// <summary>-v puts the value in shell history no matter what happens next, so warn up front, once.</summary>
+    private void WarnIfValueFlag(string[] args)
+    {
+        if (args.Length == 0 || args[0] is "--version" or "--help" or "-h") return;
+        var i = Array.IndexOf(args, "-v");
+        if (i < 0) return;
+        if (i + 1 < args.Length) _known.Add(args[i + 1]);
+        _io.WriteErr("warning: -v puts the value in your shell history file. Prefer the hidden prompt, --clip or --stdin.");
+    }
+
+    private async Task<int> RunCoreAsync(string[] args, CancellationToken ct)
+    {
+        var p = ArgParser.Parse(args);
+        if (p.Error != null)
+        {
+            _io.WriteErr($"keyvaulter: {p.Error}. Try --help.");
+            return Usage;
+        }
+        if (p.Value != null) _known.Add(p.Value);
+        if (p.Version) { _io.WriteOut(_version); return Ok; }
+        if (p.Help) { _io.WriteOut(HelpText); return Ok; }
+
+        KeyvaulterConfig config;
+        ISecretTarget target;
+        try
+        {
+            config = _loadConfig();
+            target = _createTarget(config);
+        }
+        catch (ConfigException ex)
+        {
+            _io.WriteErr($"keyvaulter: {ex.Message}");
+            return Usage;
+        }
+        catch (Exception ex)
+        {
+            // Never print ex.Message: it could carry the value.
+            _io.WriteErr($"keyvaulter: backend error: unexpected {ex.GetType().Name}");
+            return BackendError;
+        }
+
+        try
+        {
+            return p.Command switch
+            {
+                "add" => await AddAsync(p, config.Infisical, target, ct),
+                "rotate" => await RotateAsync(p, config.Infisical, target, ct),
+                "list" => await ListAsync(p, config.Infisical, target, ct),
+                "remove" => await RemoveAsync(p, config.Infisical, target, ct),
+                _ => Usage,
+            };
+        }
+        catch (RefusedException ex)
+        {
+            _io.WriteErr($"keyvaulter: refused: {ex.Message}");
+            return Refused;
+        }
+        catch (SecretBackendException ex)
+        {
+            _io.WriteErr($"keyvaulter: backend error: {Scrub(ex.Message)}");
+            return BackendError;
+        }
+        catch (OperationCanceledException)
+        {
+            _io.WriteErr("keyvaulter: cancelled");
+            return BackendError;
+        }
+        catch (Exception ex)
+        {
+            // Never print ex.Message: it could carry the value.
+            _io.WriteErr($"keyvaulter: backend error: unexpected {ex.GetType().Name}");
+            return BackendError;
+        }
+    }
+
+    // ---- commands ----
+
+    private async Task<int> AddAsync(ParsedArgs p, InfisicalConfig cfg, ISecretTarget target, CancellationToken ct)
+    {
+        var name = p.Name ?? "PENDING_" + _now().ToString("yyyyMMdd_HHmmss");
+        CheckName(name);
+        var (folder, env) = Scope(p, cfg);
+
+        // Whole environment (root, unconfigured folders and subfolders included), in one call.
+        var existing = (await target.ListAllAsync(env, ct)).Where(r => r.Name == name).ToList();
+        if (existing.Count > 0)
+            throw new RefusedException($"{name} already exists in /{existing[0].Folder} ({env}); use rotate to change it.");
+
+        var value = GetValue(p);
+        var result = await target.CreateAsync(name, folder, env, value, ct);
+        _io.WriteOut(Line("created", result));
+        return Ok;
+    }
+
+    private async Task<int> RotateAsync(ParsedArgs p, InfisicalConfig cfg, ISecretTarget target, CancellationToken ct)
+    {
+        var name = p.Name!;
+        CheckName(name);
+        var (_, env) = Scope(p, cfg);
+        var folder = await Locate(target, cfg, env, name, p.Folder, ct);
+
+        var value = GetValue(p);
+        var result = await target.UpdateAsync(name, folder, env, value, ct);
+        _io.WriteOut(Line("updated", result));
+        return Ok;
+    }
+
+    private async Task<int> ListAsync(ParsedArgs p, InfisicalConfig cfg, ISecretTarget target, CancellationToken ct)
+    {
+        var (_, env) = Scope(p, cfg);
+        IReadOnlyList<string> folders = p.Folder != null ? new[] { p.Folder } : cfg.Folders;
+        var refs = await target.ListAsync(env, folders, ct);
+
+        foreach (var f in folders)
+        {
+            var names = refs.Where(r => r.Folder == f).Select(r => r.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
+            if (names.Count == 0) continue;
+            _io.WriteOut("/" + f);
+            foreach (var n in names) _io.WriteOut("  " + n);
+        }
+        return Ok;
+    }
+
+    private async Task<int> RemoveAsync(ParsedArgs p, InfisicalConfig cfg, ISecretTarget target, CancellationToken ct)
+    {
+        var name = p.Name!;
+        CheckName(name);
+        var (_, env) = Scope(p, cfg);
+        var folder = await Locate(target, cfg, env, name, p.Folder, ct);
+
+        var typed = p.Confirm ?? _io.ReadLine($"Type {name} to confirm removal from /{folder} ({env}): ");
+        if (!string.Equals(typed, name, StringComparison.Ordinal))
+            throw new RefusedException("confirmation did not match the secret name; nothing was removed.");
+
+        await target.DeleteAsync(name, folder, env, ct);
+        _io.WriteOut($"deleted {name} folder={folder} environment={env}");
+        return Ok;
+    }
+
+    // ---- helpers ----
+
+    private sealed class RefusedException(string message) : Exception(message);
+
+    private static void CheckName(string name)
+    {
+        if (!NameRules.IsValid(name))
+            throw new RefusedException("name must be UPPER_SNAKE_CASE (A-Z, 0-9, underscore, starting with a letter).");
+    }
+
+    private static (string Folder, string Env) Scope(ParsedArgs p, InfisicalConfig cfg)
+    {
+        var folder = p.Folder ?? cfg.DefaultFolder;
+        var env = p.Environment ?? cfg.DefaultEnvironment;
+        if (p.Folder != null && !cfg.Folders.Contains(folder))
+            throw new RefusedException($"folder '{folder}' is not in the configured folder list.");
+        if (!cfg.Environments.Contains(env))
+            throw new RefusedException($"environment '{env}' is not in the configured environment list.");
+        return (folder, env);
+    }
+
+    private static async Task<List<SecretRef>> Find(ISecretTarget target, string env, InfisicalConfig cfg, string name, CancellationToken ct)
+    {
+        var all = await target.ListAsync(env, cfg.Folders, ct);
+        return all.Where(r => r.Name == name).ToList();
+    }
+
+    /// <summary>Find the one folder holding NAME in env, honouring an explicit -f.</summary>
+    private static async Task<string> Locate(ISecretTarget target, InfisicalConfig cfg, string env, string name, string? wantFolder, CancellationToken ct)
+    {
+        var found = await Find(target, env, cfg, name, ct);
+        if (found.Count == 0)
+            throw new RefusedException($"{name} does not exist in {env}.");
+        if (wantFolder != null)
+        {
+            if (found.All(r => r.Folder != wantFolder))
+                throw new RefusedException($"{name} lives in /{found[0].Folder}, not /{wantFolder}.");
+            return wantFolder;
+        }
+        if (found.Count > 1)
+            throw new RefusedException($"{name} exists in several folders ({string.Join(", ", found.Select(r => "/" + r.Folder))}); pass -f.");
+        return found[0].Folder;
+    }
+
+    private string GetValue(ParsedArgs p)
+    {
+        string? raw;
+        if (p.HasValueFlag)
+        {
+            raw = p.Value; // the history warning was already printed up front
+        }
+        else if (p.Stdin)
+        {
+            if (!_io.IsInputRedirected)
+                throw new RefusedException("--stdin needs redirected input (pipe a value in or redirect a file); use the hidden prompt instead.");
+            raw = _io.ReadStdinLine();
+            if (raw == null) throw new RefusedException("no value on stdin.");
+        }
+        else if (p.Clip)
+        {
+            raw = _io.ReadClipboard();
+            _io.ClearClipboard();
+            if (string.IsNullOrEmpty(raw)) throw new RefusedException("the clipboard is empty or holds no text.");
+        }
+        else
+        {
+            var first = _io.ReadHidden("Value (hidden): ");
+            var second = first == null ? null : _io.ReadHidden("Repeat value (hidden): ");
+            if (first == null || second == null)
+                throw new RefusedException("no hidden input available (not an interactive terminal); use --stdin or --clip.");
+            if (!string.Equals(first, second, StringComparison.Ordinal))
+                throw new RefusedException("the two entries do not match; nothing was written.");
+            raw = first;
+        }
+
+        var value = ValueRules.Normalize(raw!);
+        _known.Add(raw!);
+        _known.Add(value);
+        var problem = ValueRules.Validate(value);
+        if (problem != null) throw new RefusedException(problem + ".");
+        return value;
+    }
+
+    private static string Line(string action, WriteResult r) =>
+        $"{action} {r.Name} folder={r.Folder} environment={r.Environment} length={r.Length} fingerprint={r.Fingerprint}";
+
+    private string Scrub(string message)
+    {
+        foreach (var v in _known.Where(v => v.Length > 0))
+            message = message.Replace(v, "[redacted]", StringComparison.Ordinal);
+        return message;
+    }
+}

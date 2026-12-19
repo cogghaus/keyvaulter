@@ -1,0 +1,2 @@
+# False positive: a dummy test value (Dummy.Secret), not a credential.
+f2ab9827b1732a59f67773e60cefc407629d9ae9:tests/Keyvaulter.Tests/TestSupport.cs:generic-api-key:9
