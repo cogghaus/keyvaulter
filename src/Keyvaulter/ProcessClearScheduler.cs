@@ -17,6 +17,8 @@ public sealed class ProcessClearScheduler : IClipboardClearScheduler
     private const uint STARTF_USESHOWWINDOW = 0x00000001;
     private const ushort SW_HIDE = 0;
     private const int ERROR_ACCESS_DENIED = 5;
+    private const int JobObjectExtendedLimitInformation = 9;
+    private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
 
     public void Schedule(uint sequence, int seconds)
     {
@@ -30,8 +32,29 @@ public sealed class ProcessClearScheduler : IClipboardClearScheduler
         var common = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
         if (TryCreate(exe, commandLine, workDir, common | CREATE_BREAKAWAY_FROM_JOB, out var error)) return;
         // A job that forbids breakaway refuses with access denied: retry once without it.
-        if (error == ERROR_ACCESS_DENIED && TryCreate(exe, commandLine, workDir, common, out error)) return;
+        if (error == ERROR_ACCESS_DENIED)
+        {
+            // Without breakaway the helper stays in this process's job. If that job kills its members when it
+            // closes (a terminal that does so), the helper would die with the terminal and never clear anything.
+            switch (JobKillsMembersOnClose())
+            {
+                case true: throw new ClearHelperException("this terminal would end the clear helper");
+                case null: throw new ClearHelperException("could not tell whether this terminal would end the clear helper");
+            }
+            if (TryCreate(exe, commandLine, workDir, common, out error)) return;
+        }
         throw new Win32Exception(error);
+    }
+
+    /// <summary>True: the current job has KILL_ON_JOB_CLOSE. False: no such limit (or no job). Null: could not tell.</summary>
+    private static bool? JobKillsMembersOnClose()
+    {
+        if (!IsProcessInJob(GetCurrentProcess(), IntPtr.Zero, out var inJob)) return null;
+        if (!inJob) return false;
+        var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+        if (!QueryInformationJobObject(IntPtr.Zero, JobObjectExtendedLimitInformation, ref info,
+                Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>(), out _)) return null;
+        return (info.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) != 0;
     }
 
     private static bool TryCreate(string exe, string commandLine, string? workDir, uint flags, out int error)
@@ -74,6 +97,48 @@ public sealed class ProcessClearScheduler : IClipboardClearScheduler
     private static extern bool CreateProcessW(string lpApplicationName, StringBuilder lpCommandLine,
         IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, uint dwCreationFlags,
         IntPtr lpEnvironment, string? lpCurrentDirectory, ref STARTUPINFO lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IO_COUNTERS
+    {
+        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount;
+        public ulong ReadTransferCount, WriteTransferCount, OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryUsed;
+        public UIntPtr PeakJobMemoryUsed;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool IsProcessInJob(IntPtr processHandle, IntPtr jobHandle, out bool result);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryInformationJobObject(IntPtr hJob, int infoClass,
+        ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION lpInfo, int cbInfoLength, out int lpReturnLength);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);

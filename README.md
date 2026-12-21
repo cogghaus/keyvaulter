@@ -151,6 +151,9 @@ Limits, stated plainly:
   it is handled.
 - If the machine sleeps during the delay, the clear runs late, after it wakes.
 - The helper is killed if you sign out before it fires, so the clipboard is not cleared by it then.
+- If your terminal puts its commands in a job that kills them when the terminal closes and refuses
+  breakaway, the helper could not outlive the terminal. keyvaulter detects that, clears the clipboard
+  at once and exits 4 with "this terminal would end the clear helper".
 - Run the published `keyvaulter.exe`; under the `dotnet` host the helper cannot be started and copy
   fails safe (see above).
 

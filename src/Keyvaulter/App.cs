@@ -257,25 +257,32 @@ public sealed class App
         {
             sequence = clipboard.Put(value);
         }
+        catch (ClipboardSetException ex)
+        {
+            throw new SecretBackendException(ex.Cleared
+                ? "could not set the clipboard; clipboard cleared"
+                : "could not set the clipboard and the clipboard could NOT be cleared; clear it yourself");
+        }
         catch (Exception ex)
         {
-            // Never print ex.Message: it could carry the value.
-            throw new SecretBackendException($"could not set the clipboard ({ex.GetType().Name}); nothing was copied");
+            // Never print ex.Message: it could carry the value. The clipboard state is unknown.
+            throw new SecretBackendException($"could not set the clipboard ({ex.GetType().Name}); if it holds anything, clear it yourself");
         }
 
         try
         {
             scheduler.Schedule(sequence, seconds);
         }
-        catch
+        catch (Exception ex)
         {
-            // Nothing will clear it later, so clear it now. Never print the exception text.
+            // Nothing will clear it later, so clear it now. Only our own fixed cause phrase is printed, never exception text.
+            var cause = ex is ClearHelperException c ? $": {c.Cause}" : "";
             var cleared = true;
             try { clipboard.ClearIfUnchanged(sequence); }
             catch { cleared = false; }
             throw new SecretBackendException(cleared
-                ? "could not start the clipboard clear helper; clipboard cleared"
-                : "could not start the clipboard clear helper and the clipboard could NOT be cleared; clear it yourself");
+                ? $"could not start the clipboard clear helper{cause}; clipboard cleared"
+                : $"could not start the clipboard clear helper{cause} and the clipboard could NOT be cleared; clear it yourself");
         }
 
         _io.WriteOut($"Copied {name}, clears in {seconds}s");

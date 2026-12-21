@@ -82,6 +82,9 @@ public class CopyTests
         new object[] { new[] { "copy", "-i", "-f", "alpha" } },                           // next token is a flag
         new object[] { new[] { "copy", "-i", "--clear", "30" } },
         new object[] { new[] { "copy", "-i", "-e", "dev" } },
+        new object[] { new[] { "copy", "-i", "A_KEY", "-i", "B_KEY" } },                  // a second -i must not silently win
+        new object[] { new[] { "copy", "-i", "A_KEY", "--infisical", "B_KEY" } },
+        new object[] { new[] { "copy", "--infisical", "A_KEY", "-i", "B_KEY" } },
         new object[] { new[] { "copy", "-i", "-n", "MY_KEY" } },                          // -n is not valid for copy
         new object[] { new[] { "copy", "-i", "MY_KEY", "-n", "MY_KEY" } },
         new object[] { new[] { "copy", "MY_KEY" } },                                      // no -i
@@ -316,6 +319,59 @@ public class CopyTests
         Assert.Contains("could NOT be cleared", h.IO.Err);
         Assert.Equal("", h.IO.Out);
         Assert.DoesNotContain(Fake, h.IO.All);
+    }
+
+    [Fact]
+    public async Task Copy_set_failure_that_left_nothing_behind_says_the_clipboard_was_cleared()
+    {
+        var h = Seeded();
+        h.SecretClip.PutFail = new ClipboardSetException(cleared: true);
+        var code = await h.Run("copy", "-i", "MY_KEY");
+
+        Assert.Equal(4, code);
+        Assert.Contains("could not set the clipboard; clipboard cleared", h.IO.Err);
+        Assert.DoesNotContain("nothing was copied", h.IO.Err);
+        Assert.Empty(h.Scheduler.Calls);
+        Assert.Equal("", h.IO.Out);
+    }
+
+    [Fact]
+    public async Task Copy_set_failure_where_the_clean_up_failed_too_says_to_clear_it_by_hand()
+    {
+        var h = Seeded();
+        h.SecretClip.PutFail = new ClipboardSetException(cleared: false);
+        var code = await h.Run("copy", "-i", "MY_KEY");
+
+        Assert.Equal(4, code);
+        Assert.Contains("clipboard could NOT be cleared; clear it yourself", h.IO.Err);
+        Assert.Empty(h.Scheduler.Calls);
+    }
+
+    [Fact]
+    public async Task Copy_unknown_set_failure_does_not_claim_that_nothing_was_copied()
+    {
+        var h = Seeded();
+        h.SecretClip.PutFail = new InvalidOperationException("odd");
+        var code = await h.Run("copy", "-i", "MY_KEY");
+
+        Assert.Equal(4, code);
+        Assert.DoesNotContain("nothing was copied", h.IO.Err);
+        Assert.Contains("clear it yourself", h.IO.Err);
+    }
+
+    [Fact]
+    public async Task Copy_helper_failure_with_a_named_cause_prints_the_cause_and_clears_at_once()
+    {
+        var h = Seeded();
+        h.Scheduler.Fail = new ClearHelperException("this terminal would end the clear helper");
+        var code = await h.Run("copy", "-i", "MY_KEY");
+
+        Assert.Equal(4, code);
+        Assert.Contains("this terminal would end the clear helper", h.IO.Err);
+        Assert.Contains("clipboard cleared", h.IO.Err);
+        Assert.Equal(new[] { (uint)101 }, h.SecretClip.ClearAttempts);
+        Assert.Null(h.SecretClip.Current);
+        Assert.Equal("", h.IO.Out);
     }
 
     [Fact]

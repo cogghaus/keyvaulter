@@ -47,6 +47,9 @@ public issue for a vulnerability.
   that ignore the exclusion formats can read it meanwhile, and a remote-desktop clipboard redirect
   may carry it. The value is briefly in process memory. If the machine sleeps the clear runs late,
   and the helper is killed if the user signs out. The helper's command line carries numbers only.
+- `copy` reads the clipboard sequence number after it closes the clipboard, because that is the only
+  reading that includes every change we made. If another program writes to the clipboard in the instant
+  between our close and that read, the helper could later clear that program's content instead.
 - The fingerprint is a truncated SHA-256 of the value; it is meant for equality checks, not secrecy.
   Do not use it on low-entropy values.
 

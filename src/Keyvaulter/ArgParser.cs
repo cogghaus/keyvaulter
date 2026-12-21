@@ -56,13 +56,14 @@ public static class ArgParser
             {
                 case "-i":
                 case "--infisical":
-                    infisical = true;
                     if (command == "copy")
                     {
+                        if (infisical) return Fail("copy takes -i only once"); // a second -i must not silently replace the name
                         // copy takes its name right after -i: copy -i NAME
                         if (i + 1 >= args.Length || args[i + 1].StartsWith('-')) return Fail("copy needs a name right after -i");
                         name = args[++i];
                     }
+                    infisical = true;
                     break;
                 case "--clip": clip = true; break;
                 case "--stdin": stdin = true; break;
