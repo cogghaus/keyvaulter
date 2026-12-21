@@ -111,6 +111,20 @@ public sealed class FakeTarget : ISecretTarget
         return Task.FromResult(new WriteResult(name, folder, environment, value.Length, Dummy.Fp(value)));
     }
 
+    /// <summary>Thrown by ReadAsync only (List still works), to exercise a failure of the read itself.</summary>
+    public Exception? ReadFail { get; set; }
+    public List<(string Name, string Folder, string Env)> Reads { get; } = new();
+
+    public Task<string> ReadAsync(string name, string folder, string environment, CancellationToken ct = default)
+    {
+        if (Fail != null) throw Fail;
+        Reads.Add((name, folder, environment));
+        if (ReadFail != null) throw ReadFail;
+        if (!Store.TryGetValue((environment, folder, name), out var value))
+            throw new SecretBackendException($"Secret GET failed for {name}: HTTP 404");
+        return Task.FromResult(value);
+    }
+
     public Task DeleteAsync(string name, string folder, string environment, CancellationToken ct = default)
     {
         if (Fail != null) throw Fail;
@@ -122,10 +136,67 @@ public sealed class FakeTarget : ISecretTarget
     public int WriteCount => Creates.Count + Updates.Count + Deletes.Count;
 }
 
+/// <summary>Fake of the secure clipboard with a sequence number that moves on every change, like Windows.</summary>
+public sealed class FakeSecretClipboard : ISecretClipboard
+{
+    private uint _seq = 100;
+
+    public string? Current { get; private set; }
+    public List<string> Puts { get; } = new();
+    public List<uint> ClearAttempts { get; } = new();
+    public Exception? PutFail { get; set; }
+
+    /// <summary>Ordered record of clipboard and delay events, to prove the clear happens after the wait.</summary>
+    public List<string> Log { get; } = new();
+
+    public uint Put(string value)
+    {
+        if (PutFail != null) throw PutFail;
+        Puts.Add(value);
+        Current = value;
+        return ++_seq;
+    }
+
+    /// <summary>Someone else (the user) copies something after us.</summary>
+    public uint CopyElsewhere(string value)
+    {
+        Current = value;
+        return ++_seq;
+    }
+
+    public Exception? ClearFail { get; set; }
+
+    public bool ClearIfUnchanged(uint sequence)
+    {
+        if (ClearFail != null) throw ClearFail;
+        ClearAttempts.Add(sequence);
+        Log.Add($"clear:{sequence}");
+        if (sequence != _seq) return false;
+        Current = null;
+        _seq++;
+        return true;
+    }
+}
+
+public sealed class FakeScheduler : IClipboardClearScheduler
+{
+    public List<(uint Sequence, int Seconds)> Calls { get; } = new();
+    public Exception? Fail { get; set; }
+
+    public void Schedule(uint sequence, int seconds)
+    {
+        if (Fail != null) throw Fail;
+        Calls.Add((sequence, seconds));
+    }
+}
+
 public sealed class Harness
 {
     public FakeIO IO { get; } = new();
     public FakeTarget Target { get; } = new();
+    public FakeSecretClipboard SecretClip { get; } = new();
+    public FakeScheduler Scheduler { get; } = new();
+    public List<TimeSpan> Delays { get; } = new();
     public DateTime Now { get; set; } = new(2026, 12, 19, 14, 30, 5, DateTimeKind.Local);
     public Func<KeyvaulterConfig>? ConfigLoader { get; set; }
     public Func<KeyvaulterConfig, ISecretTarget>? TargetFactory { get; set; }
@@ -142,7 +213,14 @@ public sealed class Harness
 
     public Task<int> Run(params string[] args)
     {
-        var app = new App(IO, ConfigLoader ?? DefaultConfig, TargetFactory ?? (_ => Target), () => Now, Version);
+        var app = new App(IO, ConfigLoader ?? DefaultConfig, TargetFactory ?? (_ => Target), () => Now, Version,
+            SecretClip, Scheduler,
+            (t, _) =>
+            {
+                Delays.Add(t);
+                SecretClip.Log.Add($"delay:{(int)t.TotalSeconds}");
+                return Task.CompletedTask; // never really sleeps
+            });
         return app.RunAsync(args);
     }
 }

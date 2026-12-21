@@ -14,7 +14,9 @@ public static class Program
                 cfg.Infisical,
                 CredsFile.Load(Environment.ExpandEnvironmentVariables(cfg.Infisical.CredsPath))),
             () => DateTime.Now,
-            VersionInfo.Current);
+            VersionInfo.Current,
+            OperatingSystem.IsWindows() ? new Win32SecretClipboard() : null,
+            OperatingSystem.IsWindows() ? new ProcessClearScheduler() : null);
 
         return await app.RunAsync(args);
     }
