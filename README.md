@@ -12,10 +12,24 @@ The binary is `keyvaulter`; the install also provides a `kv` shim.
 
 ## Install
 
-Requires the .NET 10 runtime to run, and the .NET 10 SDK to build.
+Requires the .NET 10 runtime (the SDK includes it). Windows x64.
+
+With [Scoop](https://scoop.sh), which also adds the `kv` shortcut:
 
 ```powershell
-dotnet publish src/Keyvaulter -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o "$env:LOCALAPPDATA\Programs\keyvaulter"
+scoop bucket add cogghaus https://github.com/cogghaus/scoop-bucket
+scoop install cogghaus/keyvaulter
+```
+
+Update with `scoop update; scoop update keyvaulter` (the first refreshes the bucket). Your config stays
+where it is. The bucket repo is private for now, so this needs access to it.
+
+Without Scoop, download `keyvaulter.exe` from the
+[latest release](https://github.com/cogghaus/keyvaulter/releases/latest), or build it with the .NET 10
+SDK:
+
+```powershell
+dotnet publish src/Keyvaulter -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o <folder>
 ```
 
 Put that folder on your user `Path`. For the `kv` shortcut, add a `kv.cmd` next to the exe:
@@ -214,6 +228,21 @@ dotnet test tests/Keyvaulter.Tests/Keyvaulter.Tests.csproj
 
 The version comes from the `VERSION` file at the repo root and is printed by `--version`. See
 `docs/VERSIONING.md` for how it is bumped.
+
+## Release
+
+Tag the commit on `main` with its version and push the tag:
+
+```powershell
+git switch main; git pull
+$v = "v$((Get-Content VERSION).Trim())"
+git tag $v; git push origin $v
+```
+
+`.github/workflows/release.yml` checks that the tag matches `VERSION` and is on `main`, runs the tests,
+and publishes `keyvaulter.exe` with its SHA-256. If that version is already released, bump `VERSION`
+first. The Scoop bucket picks up a new release within a day, or at once with
+`gh workflow run update -R cogghaus/scoop-bucket`.
 
 ## Security
 

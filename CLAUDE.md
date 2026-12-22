@@ -38,6 +38,7 @@ dotnet publish src/Keyvaulter -c Release -r win-x64 --self-contained false -p:Pu
 | `VERSION` | Single source of the version; the csproj reads it, `--version` prints it |
 | `config.example.json` | Placeholder config; the real one is outside the repo |
 | `docs/VERSIONING.md` | How the bump hook works |
+| `.github/workflows/release.yml` | Tag `vX.Y.Z` on main: test, publish the exe and its SHA-256 as a GitHub release (README, "Release"). The Scoop manifest lives in the separate scoop-bucket repo |
 
 ## Known traps
 
