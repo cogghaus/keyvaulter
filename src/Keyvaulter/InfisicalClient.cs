@@ -70,6 +70,21 @@ public sealed class InfisicalClient : ISecretTarget
     public Task<WriteResult> UpdateAsync(string name, string folder, string environment, string value, CancellationToken ct = default) =>
         WriteAsync(HttpMethod.Patch, name, folder, environment, value, ct);
 
+    public async Task<string> ReadAsync(string name, string folder, string environment, CancellationToken ct = default)
+    {
+        using var res = await SendAsync(HttpMethod.Get, $"{SecretUrl(name)}?{Scope(environment, folder)}", null, ct);
+        if (!res.IsSuccessStatusCode)
+            throw new SecretBackendException($"Secret GET failed for {name}: HTTP {(int)res.StatusCode}");
+
+        using var doc = await ParseAsync(res, ct);
+        if (doc.RootElement.TryGetProperty("secret", out var s)
+            && s.TryGetProperty("secretValue", out var v)
+            && v.ValueKind == JsonValueKind.String
+            && v.GetString() is { Length: > 0 } value)
+            return value;
+        throw new SecretBackendException($"Secret GET for {name} returned no value.");
+    }
+
     public async Task DeleteAsync(string name, string folder, string environment, CancellationToken ct = default)
     {
         var body = new Dictionary<string, string>

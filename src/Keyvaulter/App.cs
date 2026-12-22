@@ -16,6 +16,7 @@ public sealed class App
           keyvaulter rotate -i  -n NAME  [-f FOLDER] [-e ENV] [-v VALUE | --clip | --stdin]
           keyvaulter list   -i [-f FOLDER] [-e ENV]
           keyvaulter remove -i  -n NAME  [-f FOLDER] [-e ENV] [--confirm NAME]
+          keyvaulter copy -i NAME [-f FOLDER] [-e ENV] [--clear SECONDS]
           keyvaulter --version | --help
 
         Targets:
@@ -28,6 +29,8 @@ public sealed class App
 
         add without -n stores under PENDING_YYYYMMDD_HHMMSS and prints that name.
         remove asks you to type the name again; --confirm NAME answers that for scripts.
+        copy puts the value on the clipboard (kept out of Win+V history and cloud sync) and clears it
+        after 30 seconds, or after --clear SECONDS (1 to 3600), only if nothing else was copied since.
 
         Exit codes: 0 ok, 2 usage error, 3 refused, 4 backend error.
         """;
@@ -37,14 +40,23 @@ public sealed class App
     private readonly Func<KeyvaulterConfig, ISecretTarget> _createTarget;
     private readonly Func<DateTime> _now;
     private readonly string _version;
+    private readonly ISecretClipboard? _secretClipboard;
+    private readonly IClipboardClearScheduler? _scheduler;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
 
     public App(
         IConsoleIO io,
         Func<KeyvaulterConfig> loadConfig,
         Func<KeyvaulterConfig, ISecretTarget> createTarget,
         Func<DateTime> localNow,
-        string version)
+        string version,
+        ISecretClipboard? secretClipboard = null,
+        IClipboardClearScheduler? scheduler = null,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
+        _secretClipboard = secretClipboard;
+        _scheduler = scheduler;
+        _delay = delay ?? Task.Delay;
         _io = io;
         _loadConfig = loadConfig;
         _createTarget = createTarget;
@@ -57,6 +69,12 @@ public sealed class App
 
     public async Task<int> RunAsync(string[] args, CancellationToken ct = default)
     {
+        // The hidden helper that clears the clipboard later: numbers only, no config, no output.
+        if (args.Length > 0 && args[0] == ClipboardClearHelper.Command)
+            return _secretClipboard == null
+                ? BackendError
+                : await ClipboardClearHelper.RunAsync(args, _secretClipboard, _delay, ct);
+
         // Decided from argv, before parsing, so it holds on every path (usage errors included).
         var clip = args.Contains("--clip");
         try
@@ -119,6 +137,7 @@ public sealed class App
                 "rotate" => await RotateAsync(p, config.Infisical, target, ct),
                 "list" => await ListAsync(p, config.Infisical, target, ct),
                 "remove" => await RemoveAsync(p, config.Infisical, target, ct),
+                "copy" => await CopyAsync(p, config.Infisical, target, ct),
                 _ => Usage,
             };
         }
@@ -209,7 +228,70 @@ public sealed class App
         return Ok;
     }
 
+    private async Task<int> CopyAsync(ParsedArgs p, InfisicalConfig cfg, ISecretTarget target, CancellationToken ct)
+    {
+        var name = p.Name!;
+        CheckName(name);
+        var (_, env) = Scope(p, cfg);
+        var folder = await Locate(target, cfg, env, name, p.Folder, ct);
+        var seconds = p.ClearSeconds ?? DefaultClearSeconds;
+
+        var clipboard = _secretClipboard ?? throw new InvalidOperationException("no secure clipboard wired");
+        var scheduler = _scheduler ?? throw new InvalidOperationException("no clear scheduler wired");
+
+        string value;
+        try
+        {
+            value = await target.ReadAsync(name, folder, env, ct);
+        }
+        catch (SecretBackendException ex)
+        {
+            // The value is not known yet, so it cannot be scrubbed from the message: keep only the HTTP status.
+            var status = System.Text.RegularExpressions.Regex.Match(ex.Message, @"HTTP \d{3}");
+            throw new SecretBackendException($"could not read {name}" + (status.Success ? $": {status.Value}" : ""));
+        }
+        _known.Add(value);
+
+        uint sequence;
+        try
+        {
+            sequence = clipboard.Put(value);
+        }
+        catch (ClipboardSetException ex)
+        {
+            throw new SecretBackendException(ex.Cleared
+                ? "could not set the clipboard; clipboard cleared"
+                : "could not set the clipboard and the clipboard could NOT be cleared; clear it yourself");
+        }
+        catch (Exception ex)
+        {
+            // Never print ex.Message: it could carry the value. The clipboard state is unknown.
+            throw new SecretBackendException($"could not set the clipboard ({ex.GetType().Name}); if it holds anything, clear it yourself");
+        }
+
+        try
+        {
+            scheduler.Schedule(sequence, seconds);
+        }
+        catch (Exception ex)
+        {
+            // Nothing will clear it later, so clear it now. Only our own fixed cause phrase is printed, never exception text.
+            var cause = ex is ClearHelperException c ? $": {c.Cause}" : "";
+            var cleared = true;
+            try { clipboard.ClearIfUnchanged(sequence); }
+            catch { cleared = false; }
+            throw new SecretBackendException(cleared
+                ? $"could not start the clipboard clear helper{cause}; clipboard cleared"
+                : $"could not start the clipboard clear helper{cause} and the clipboard could NOT be cleared; clear it yourself");
+        }
+
+        _io.WriteOut($"Copied {name}, clears in {seconds}s");
+        return Ok;
+    }
+
     // ---- helpers ----
+
+    private const int DefaultClearSeconds = 30;
 
     private sealed class RefusedException(string message) : Exception(message);
 

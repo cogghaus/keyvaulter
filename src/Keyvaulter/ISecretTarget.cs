@@ -32,5 +32,11 @@ public interface ISecretTarget
     /// <summary>Update, read back, verify. Throws SecretBackendException on any failure.</summary>
     Task<WriteResult> UpdateAsync(string name, string folder, string environment, string value, CancellationToken ct = default);
 
+    /// <summary>
+    /// Read one secret's value. Throws SecretBackendException on any failure; the message carries
+    /// operation, name and HTTP status only, never the value.
+    /// </summary>
+    Task<string> ReadAsync(string name, string folder, string environment, CancellationToken ct = default);
+
     Task DeleteAsync(string name, string folder, string environment, CancellationToken ct = default);
 }

@@ -12,4 +12,8 @@
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Keyvaulter.Tests" />
+  </ItemGroup>
+
 </Project>

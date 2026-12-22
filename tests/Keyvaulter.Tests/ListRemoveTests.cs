@@ -181,6 +181,7 @@ public class RemoveTests
         public Task<IReadOnlyList<SecretRef>> ListAllAsync(string e, CancellationToken ct = default) => inner.ListAllAsync(e, ct);
         public Task<WriteResult> CreateAsync(string n, string f, string e, string v, CancellationToken ct = default) => inner.CreateAsync(n, f, e, v, ct);
         public Task<WriteResult> UpdateAsync(string n, string f, string e, string v, CancellationToken ct = default) => inner.UpdateAsync(n, f, e, v, ct);
+        public Task<string> ReadAsync(string n, string f, string e, CancellationToken ct = default) => inner.ReadAsync(n, f, e, ct);
         public Task DeleteAsync(string n, string f, string e, CancellationToken ct = default) => throw new SecretBackendException("HTTP 500");
     }
 }

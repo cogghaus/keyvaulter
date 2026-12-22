@@ -145,6 +145,64 @@ public class SecretLeakTests
     }
 
     [Fact]
+    public async Task Copy_does_not_echo_the_value()
+    {
+        var h = new Harness();
+        h.Target.Seed("prod", "alpha", "MY_KEY", Dummy.Secret);
+        var code = await h.Run("copy", "-i", "MY_KEY");
+
+        Assert.Equal(0, code);
+        Assert.Equal(new[] { Dummy.Secret }, h.SecretClip.Puts); // it really did read it, so the check is not vacuous
+        AssertNoLeak(h);
+    }
+
+    [Fact]
+    public async Task Copy_refused_does_not_echo_the_value()
+    {
+        var h = new Harness();
+        h.Target.Seed("prod", "alpha", "OTHER_KEY", Dummy.Secret);
+        var code = await h.Run("copy", "-i", "MY_KEY");
+
+        Assert.Equal(3, code);
+        AssertNoLeak(h);
+    }
+
+    [Fact]
+    public async Task Copy_with_a_forbidden_value_flag_does_not_echo_the_value()
+    {
+        var h = new Harness();
+        h.Target.Seed("prod", "alpha", "MY_KEY", Dummy.Secret);
+        var code = await h.Run("copy", "-i", "MY_KEY", "-v", Dummy.Secret);
+
+        Assert.Equal(2, code);
+        AssertNoLeak(h);
+    }
+
+    [Fact]
+    public async Task A_copy_backend_exception_that_carries_the_value_is_not_echoed()
+    {
+        var h = new Harness();
+        h.Target.Seed("prod", "alpha", "MY_KEY", Dummy.Secret);
+        h.Target.ReadFail = new SecretBackendException($"server said {Dummy.Secret}");
+        var code = await h.Run("copy", "-i", "MY_KEY");
+
+        Assert.Equal(4, code);
+        AssertNoLeak(h);
+    }
+
+    [Fact]
+    public async Task A_copy_unexpected_exception_that_carries_the_value_is_not_echoed()
+    {
+        var h = new Harness();
+        h.Target.Seed("prod", "alpha", "MY_KEY", Dummy.Secret);
+        h.Target.ReadFail = new InvalidOperationException($"boom {Dummy.Secret}");
+        var code = await h.Run("copy", "-i", "MY_KEY");
+
+        Assert.Equal(4, code);
+        AssertNoLeak(h);
+    }
+
+    [Fact]
     public void Validation_messages_do_not_contain_the_value()
     {
         var reason = ValueRules.Validate(Dummy.Secret[..7]);

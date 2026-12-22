@@ -68,6 +68,7 @@ keyvaulter add    -i [-n NAME] [-f FOLDER] [-e ENV] [-v VALUE | --clip | --stdin
 keyvaulter rotate -i  -n NAME  [-f FOLDER] [-e ENV] [-v VALUE | --clip | --stdin]
 keyvaulter list   -i [-f FOLDER] [-e ENV]
 keyvaulter remove -i  -n NAME  [-f FOLDER] [-e ENV] [--confirm NAME]
+keyvaulter copy -i NAME [-f FOLDER] [-e ENV] [--clear SECONDS]
 keyvaulter --version | --help
 ```
 
@@ -109,6 +110,52 @@ keyvaulter list -i -e dev
 keyvaulter remove -i -n MY_API_KEY
 keyvaulter remove -i -n MY_API_KEY --confirm MY_API_KEY
 ```
+
+**copy** puts a secret on the Windows clipboard and clears it again. Note the form: the name goes
+right after `-i` (there is no `-n`). Like rotate it finds the folder itself and refuses if the name
+is absent or lives in several folders. `--clear SECONDS` (a whole number, 1 to 3600) changes the
+default of 30 seconds.
+
+```powershell
+keyvaulter copy -i MY_API_KEY
+keyvaulter copy -i MY_API_KEY -f folder-two -e dev --clear 45
+```
+
+It prints one line and never the value:
+
+```text
+Copied MY_API_KEY, clears in 30s
+```
+
+How the delayed clear works:
+
+1. The value is set with the Win32 clipboard API (not `clip.exe`), together with the formats that
+   tell Windows to keep it out of Win+V clipboard history and cloud clipboard sync
+   (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0,
+   `CanUploadToCloudClipboard` = 0).
+2. keyvaulter reads the clipboard sequence number right after setting it.
+3. It starts a hidden, detached copy of itself (no window, no console, no inherited handles) with an
+   internal subcommand. That helper's command line holds only the subcommand and two numbers: the
+   sequence number and the delay. It reads no config, makes no network call, and never sees the
+   secret. Nothing is written to disk.
+4. After the delay the helper clears the clipboard only if the sequence number is still the one
+   keyvaulter set, so something you copied since is left alone.
+
+If the helper cannot be started, keyvaulter clears the clipboard at once and exits 4.
+
+Limits, stated plainly:
+
+- A clipboard tool that ignores those formats can still read the value while it is on the clipboard.
+- A remote-desktop clipboard redirect may carry it to the other machine.
+- The value sits briefly in this process's memory (and in the clipboard memory Windows owns) while
+  it is handled.
+- If the machine sleeps during the delay, the clear runs late, after it wakes.
+- The helper is killed if you sign out before it fires, so the clipboard is not cleared by it then.
+- If your terminal puts its commands in a job that kills them when the terminal closes and refuses
+  breakaway, the helper could not outlive the terminal. keyvaulter detects that, clears the clipboard
+  at once and exits 4 with "this terminal would end the clear helper".
+- Run the published `keyvaulter.exe`; under the `dotnet` host the helper cannot be started and copy
+  fails safe (see above).
 
 Every write prints one line and nothing secret:
 
