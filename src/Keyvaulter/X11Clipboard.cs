@@ -31,9 +31,11 @@ internal sealed class X11Clipboard : IClipboardOwnership
     private const uint None = 0, CurrentTime = 0;
 
     private readonly IntPtr _c;
+    private readonly uint _clientMask, _desktopWindow;
     private readonly uint _window, _clipboard, _targets, _timestamp, _utf8String, _utf8Mime, _textMime, _hint, _incr, _property;
     private byte[] _content = [];
     private bool _textServed;
+    private bool _textServedToDesktop;
     private bool _foundNoOwner;
     private bool _ours;
     private uint _since;
@@ -58,7 +60,9 @@ internal sealed class X11Clipboard : IClipboardOwnership
             throw new ClipboardUnavailableException("no X11 display (it needs a desktop session; on Wayland, with Xwayland)");
         }
 
-        var root = (uint)Marshal.ReadInt32(xcb_setup_roots_iterator(xcb_get_setup(_c)).Data);
+        var setup = xcb_get_setup(_c);
+        var root = (uint)Marshal.ReadInt32(xcb_setup_roots_iterator(setup).Data);
+        _clientMask = ~(uint)Marshal.ReadInt32(setup, 16); // resource_id_mask
         _window = xcb_generate_id(_c);
         const ushort inputOnly = 2;
         const uint eventMask = 0x800, propertyChange = 0x400000;
@@ -72,6 +76,7 @@ internal sealed class X11Clipboard : IClipboardOwnership
         _hint = Atom(PasswordHint);
         _incr = Atom("INCR");
         _property = Atom("KEYVAULTER");
+        _desktopWindow = WindowProperty(root, Atom("_NET_SUPPORTING_WM_CHECK"));
     }
 
     public void Dispose()
@@ -100,13 +105,15 @@ internal sealed class X11Clipboard : IClipboardOwnership
         for (var attempt = 1; attempt <= 3; attempt++)
         {
             // Replace the content with empty text, then give the clipboard up. GNOME asks for the text only after
-            // it has made us the owner on the Wayland side too, so that request is the confirmation we need.
+            // it has made us the owner on the Wayland side too, so that request is the confirmation we need. One from
+            // another program, such as a clipboard manager, says nothing about the Wayland side.
             x.Own([]);
             var watch = Stopwatch.StartNew();
             var max = wayland ? 1500 : 300;
-            while (!x._textServed && watch.ElapsedMilliseconds < max && x.Serve(TimeSpan.FromMilliseconds(20))) { }
+            bool Confirmed() => wayland ? x._textServedToDesktop : x._textServed;
+            while (!Confirmed() && watch.ElapsedMilliseconds < max && x.Serve(TimeSpan.FromMilliseconds(20))) { }
             x.Release();
-            if (wayland && !x._textServed) continue;
+            if (wayland && !Confirmed()) continue;
             Thread.Sleep(50 * attempt);
             // An owner that does not answer, or answers with something huge, means it is not empty.
             try { if (x.Read() == null) return true; }
@@ -121,7 +128,7 @@ internal sealed class X11Clipboard : IClipboardOwnership
     {
         if (utf8.Length > MaxBytes) throw new InvalidOperationException("the value is too large for the clipboard");
         _content = (byte[])utf8.Clone();
-        _textServed = false;
+        _textServed = _textServedToDesktop = false;
         _since = ServerTime();
         xcb_set_selection_owner(_c, _window, _clipboard, _since);
         if (Owner() != _window) throw new InvalidOperationException("the clipboard was refused");
@@ -202,6 +209,8 @@ internal sealed class X11Clipboard : IClipboardOwnership
         {
             xcb_change_property(_c, 0, requestor, property, target, 8, (uint)_content.Length, _content);
             _textServed = true;
+            // Same X11 client: the window manager's own window and the requestor share their id prefix.
+            _textServedToDesktop |= _desktopWindow != None && (requestor & _clientMask) == (_desktopWindow & _clientMask);
         }
         else if (ok && target == _hint)
             xcb_change_property(_c, 0, requestor, property, target, 8, 6, "secret"u8.ToArray());
@@ -326,6 +335,17 @@ internal sealed class X11Clipboard : IClipboardOwnership
         var atom = (uint)Marshal.ReadInt32(reply, 8);
         free(reply);
         return atom;
+    }
+
+    /// <summary>The window id stored in a property, or None.</summary>
+    private uint WindowProperty(uint window, uint property)
+    {
+        const uint atomWindow = 33;
+        var reply = xcb_get_property_reply(_c, xcb_get_property(_c, 0, window, property, atomWindow, 0, 1), IntPtr.Zero);
+        if (reply == IntPtr.Zero) return None;
+        var value = Marshal.ReadInt32(reply, 16) == 1 ? (uint)Marshal.ReadInt32(reply, 32) : None;
+        free(reply);
+        return value;
     }
 
     // X11 events and replies are in the client's byte order.

@@ -208,6 +208,8 @@ Limits, stated plainly:
 - On Linux the helper holds the value in memory until the clear, and GNOME keeps its own copy until then.
   If the helper is killed outright (`kill -9`), GNOME keeps the value on the clipboard. If Xwayland
   crashes, the helper reconnects and clears at once; if it cannot reconnect, the value stays too.
+- If a clipboard manager takes the value over, or you copy the same text yourself, it counts as something
+  copied since and is left alone.
 - If the machine sleeps during the delay, the clear runs late, after it wakes.
 - The helper is killed if you sign out before it fires, so on Windows the clipboard is not cleared by it
   then.
@@ -261,8 +263,10 @@ Set-PSReadLineOption -AddToHistoryHandler {
 Add this to your own `~/.bashrc`:
 
 ```sh
-HISTIGNORE="${HISTIGNORE:+$HISTIGNORE:}kv * -v *:keyvaulter * -v *"
+HISTIGNORE="${HISTIGNORE:+$HISTIGNORE:}*kv * -v *:*keyvaulter * -v *"
 ```
+
+A command continued over several lines with `\` can still be saved.
 
 ## Exit codes
 
