@@ -38,6 +38,20 @@ public sealed class ClipboardSetException : Exception
     }
 }
 
+/// <summary>
+/// There is no clipboard to use here (no display, missing library). Nothing was read or set.
+/// <see cref="Cause"/> is a fixed phrase from our code, never a value.
+/// </summary>
+public sealed class ClipboardUnavailableException : Exception
+{
+    public string Cause { get; }
+
+    public ClipboardUnavailableException(string cause) : base(cause)
+    {
+        Cause = cause;
+    }
+}
+
 /// <summary>The clear helper cannot be relied on. <see cref="Cause"/> is a fixed phrase from our code, never a value.</summary>
 public sealed class ClearHelperException : Exception
 {

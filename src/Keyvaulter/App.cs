@@ -24,12 +24,12 @@ public sealed class App
 
         Value input (add, rotate); with none of these the value is prompted twice, hidden:
           -v VALUE          pass the value (it lands in your shell history; a warning is printed)
-          --clip            read the Windows clipboard, then clear it
+          --clip            read the clipboard, then clear it
           --stdin           read one line from redirected stdin
 
         add without -n stores under PENDING_YYYYMMDD_HHMMSS and prints that name.
         remove asks you to type the name again; --confirm NAME answers that for scripts.
-        copy puts the value on the clipboard (kept out of Win+V history and cloud sync) and clears it
+        copy puts the value on the clipboard (marked so clipboard history skips it) and clears it
         after 30 seconds, or after --clear SECONDS (1 to 3600), only if nothing else was copied since.
 
         Exit codes: 0 ok, 2 usage error, 3 refused, 4 backend error.
@@ -257,6 +257,10 @@ public sealed class App
         {
             sequence = clipboard.Put(value);
         }
+        catch (ClipboardUnavailableException ex)
+        {
+            throw new SecretBackendException($"the clipboard is not available: {ex.Cause}; nothing was copied");
+        }
         catch (ClipboardSetException ex)
         {
             throw new SecretBackendException(ex.Cleared
@@ -351,7 +355,8 @@ public sealed class App
         }
         else if (p.Clip)
         {
-            raw = _io.ReadClipboard();
+            try { raw = _io.ReadClipboard(); }
+            catch (ClipboardUnavailableException ex) { throw new RefusedException($"the clipboard is not available: {ex.Cause}."); }
             _io.ClearClipboard();
             if (string.IsNullOrEmpty(raw)) throw new RefusedException("the clipboard is empty or holds no text.");
         }

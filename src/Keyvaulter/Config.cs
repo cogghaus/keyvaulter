@@ -26,16 +26,44 @@ public static class ConfigLoader
 {
     public const string OverrideVariable = "KEYVAULTER_CONFIG";
 
-    /// <summary>KEYVAULTER_CONFIG if set, else %APPDATA%\keyvaulter\config.json.</summary>
-    public static string ResolvePath(Func<string, string?> getEnv)
+    /// <summary>
+    /// KEYVAULTER_CONFIG if set, else %APPDATA%\keyvaulter\config.json on Windows and
+    /// $XDG_CONFIG_HOME/keyvaulter/config.json (default ~/.config) elsewhere.
+    /// </summary>
+    public static string ResolvePath(Func<string, string?> getEnv, bool? isWindows = null)
     {
         var over = getEnv(OverrideVariable);
         if (!string.IsNullOrWhiteSpace(over)) return over;
+
+        if (!(isWindows ?? OperatingSystem.IsWindows()))
+        {
+            // The XDG spec says to ignore a relative XDG_CONFIG_HOME.
+            var xdg = getEnv("XDG_CONFIG_HOME");
+            if (xdg != null && xdg.StartsWith('/')) return xdg.TrimEnd('/') + "/keyvaulter/config.json";
+
+            var home = getEnv("HOME");
+            if (string.IsNullOrWhiteSpace(home))
+                throw new ConfigException($"HOME is not set; set {OverrideVariable} to the config file path.");
+            return home.TrimEnd('/') + "/.config/keyvaulter/config.json";
+        }
 
         var appData = getEnv("APPDATA");
         if (string.IsNullOrWhiteSpace(appData))
             throw new ConfigException($"APPDATA is not set; set {OverrideVariable} to the config file path.");
         return Path.Combine(appData, "keyvaulter", "config.json");
+    }
+
+    /// <summary>Expand credsPath: %VAR% everywhere, and a leading ~/ off Windows.</summary>
+    public static string ExpandPath(string path, Func<string, string?> getEnv, bool? isWindows = null)
+    {
+        if (!(isWindows ?? OperatingSystem.IsWindows()) && path.StartsWith("~/", StringComparison.Ordinal))
+        {
+            var home = getEnv("HOME");
+            if (string.IsNullOrWhiteSpace(home))
+                throw new ConfigException("HOME is not set, so ~ in infisical.credsPath cannot be expanded.");
+            path = home.TrimEnd('/') + path[1..];
+        }
+        return Environment.ExpandEnvironmentVariables(path);
     }
 
     /// <summary>Read and validate a config file. Throws ConfigException.</summary>
