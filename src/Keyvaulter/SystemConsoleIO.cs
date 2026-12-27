@@ -62,7 +62,12 @@ public sealed class SystemConsoleIO : IConsoleIO
         {
             bool cleared;
             try { cleared = X11Clipboard.Clear(); }
-            catch (ClipboardUnavailableException) { return; } // no clipboard, so nothing was read from it either
+            catch (ClipboardUnavailableException)
+            {
+                // Over SSH and the like there is no clipboard to clear. On a desktop there is one, out of our reach.
+                if (NoDesktop()) return;
+                cleared = false;
+            }
             catch { cleared = false; }
             if (!cleared) WriteErr("warning: the clipboard could not be cleared; clear it yourself.");
             return;
@@ -71,6 +76,10 @@ public sealed class SystemConsoleIO : IConsoleIO
         try { NativeMethods.EmptyClipboard(); }
         finally { NativeMethods.CloseClipboard(); }
     }
+
+    private static bool NoDesktop() =>
+        string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))
+        && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
 
     // Another process can hold the clipboard for a moment; retry briefly.
     private static bool TryOpen()

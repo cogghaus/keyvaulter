@@ -34,6 +34,7 @@ internal sealed class X11Clipboard : IClipboardOwnership
     private readonly uint _window, _clipboard, _targets, _timestamp, _utf8String, _utf8Mime, _textMime, _hint, _incr, _property;
     private byte[] _content = [];
     private bool _textServed;
+    private bool _foundNoOwner;
     private bool _ours;
     private uint _since;
 
@@ -159,8 +160,11 @@ internal sealed class X11Clipboard : IClipboardOwnership
             Thread.Sleep(300);
             try
             {
-                var text = ReadText();
-                return text == null || !Encoding.UTF8.GetBytes(text).AsSpan().SequenceEqual(utf8) || Clear();
+                using var x = new X11Clipboard();
+                var text = x.Read();
+                // No owner may only mean that the desktop has not announced its copy yet: Clear waits for it.
+                if (text == null) return !x._foundNoOwner || Clear();
+                return !Encoding.UTF8.GetBytes(text).AsSpan().SequenceEqual(utf8) || Clear();
             }
             catch (Exception ex) when (ex is ClipboardUnavailableException or InvalidOperationException) { }
         }
@@ -222,7 +226,11 @@ internal sealed class X11Clipboard : IClipboardOwnership
         // Right after Xwayland starts, the desktop may need a moment to announce the current clipboard.
         for (var i = 0; Owner() == None; i++)
         {
-            if (i == 10) return null;
+            if (i == 10)
+            {
+                _foundNoOwner = true;
+                return null;
+            }
             Thread.Sleep(20);
         }
 

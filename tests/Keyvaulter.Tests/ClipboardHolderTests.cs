@@ -17,6 +17,8 @@ public class ClipboardHolderTests
             foreach (var l in lines) _lines.Add(l);
             if (!open) _lines.CompleteAdding();
         }
+        /// <summary>End the input, so no pool thread stays blocked on it after the test.</summary>
+        protected override void Dispose(bool disposing) => _lines.CompleteAdding();
         public override string? ReadLine() => _lines.TryTake(out var l, Timeout.Infinite) ? l : null;
     }
 
@@ -80,6 +82,7 @@ public class ClipboardHolderTests
     /// <summary>The fake clock moves only while the holder serves, and only once it was given a delay.</summary>
     private int Run(TextReader input, CancellationToken stop = default, bool clockRunsUnarmed = false)
     {
+        using var ended = input;
         var clock = TimeSpan.Zero;
         var seen = TimeSpan.Zero;
         return ClipboardHolder.Run(input, _out, () => _clip, () =>
@@ -163,6 +166,8 @@ public class ClipboardHolderTests
     [Fact]
     public void Clears_at_once_when_told_to_after_the_delay_was_given()
     {
+        // Real time per slice, so the thread that reads "clear" gets to run before the fake delay is over.
+        _clip.OnServe = _ => { if (_out.ToString().Contains("armed")) Thread.Sleep(2); };
         Assert.Equal(0, Run(new Pipe(true, Encoded, "after 3600", "clear")));
         Assert.Null(_clip.Current);
         Assert.Equal("set\narmed\ncleared\n", _out.ToString());
