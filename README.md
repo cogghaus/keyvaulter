@@ -12,7 +12,10 @@ The binary is `keyvaulter`; the install also provides a `kv` shim.
 
 ## Install
 
-Requires the .NET 10 runtime (the SDK includes it). Windows x64.
+Requires the .NET 10 runtime (the SDK includes it). Windows x64, or Linux x64 (made for Ubuntu with
+GNOME on Wayland).
+
+### Windows
 
 With [Scoop](https://scoop.sh), which also adds the `kv` shortcut:
 
@@ -38,11 +41,33 @@ Put that folder on your user `Path`. For the `kv` shortcut, add a `kv.cmd` next 
 @"%~dp0keyvaulter.exe" %*
 ```
 
-Windows only for now: `--clip` uses the Win32 clipboard API. Everything else is portable.
+### Linux
+
+```sh
+sudo apt install dotnet-runtime-10.0
+curl -fsSL https://raw.githubusercontent.com/cogghaus/keyvaulter/main/install.sh | bash
+```
+
+Run the second line again to update. It downloads `keyvaulter-linux-x64` from the latest release, checks
+its SHA-256, and puts `keyvaulter` and the `kv` shortcut in `~/.local/bin` (set `KEYVAULTER_BIN` for
+another folder). It needs no root and never touches your config. On Ubuntu `~/.local/bin` joins your
+`PATH` at the next sign-in after it is created.
+
+To build it instead:
+
+```sh
+dotnet publish src/Keyvaulter -c Release -r linux-x64 --self-contained false -p:PublishSingleFile=true -o <folder>
+ln -s keyvaulter <folder>/kv
+```
+
+`--clip` and `copy` need a desktop session with X11 or Xwayland (GNOME on Wayland starts Xwayland by
+itself) and `libxcb`, which the Ubuntu desktop includes. Without them, over SSH for example, those two
+stop with a clear message and everything else works.
 
 ## Configure
 
-keyvaulter reads `%APPDATA%\keyvaulter\config.json`. Set the environment variable `KEYVAULTER_CONFIG`
+keyvaulter reads `%APPDATA%\keyvaulter\config.json` on Windows and `~/.config/keyvaulter/config.json` on
+Linux (`$XDG_CONFIG_HOME/keyvaulter/config.json` if that is set). Set the environment variable `KEYVAULTER_CONFIG`
 to use a different file. The file holds your endpoint and ids, so it lives outside the repo and is
 never committed. Start from `config.example.json`:
 
@@ -64,7 +89,7 @@ never committed. Start from `config.example.json`:
 |---|---|
 | `baseUrl` | Your Infisical server. Must be an `https://` URL; anything else is refused (exit 2), because the credentials are sent to it. |
 | `projectId` | The Infisical project (workspace) id |
-| `credsPath` | A `KEY=VALUE` file with `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` (a universal-auth machine identity). `%VAR%` is expanded. One pair of matching surrounding quotes around a value (`KEY="v"` or `KEY='v'`) is stripped. |
+| `credsPath` | A `KEY=VALUE` file with `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` (a universal-auth machine identity). `%VAR%` is expanded, and on Linux a leading `~/`. On Linux, `chmod 600` this file. One pair of matching surrounding quotes around a value (`KEY="v"` or `KEY='v'`) is stripped. |
 | `folders` | The folders keyvaulter may touch. Anything else is refused. |
 | `defaultFolder` | Used when `-f` is not given. Must be in `folders`. |
 | `defaultEnvironment` | Used when `-e` is not given. Must be in `environments`. |
@@ -125,7 +150,7 @@ keyvaulter remove -i -n MY_API_KEY
 keyvaulter remove -i -n MY_API_KEY --confirm MY_API_KEY
 ```
 
-**copy** puts a secret on the Windows clipboard and clears it again. Note the form: the name goes
+**copy** puts a secret on the clipboard and clears it again. Note the form: the name goes
 right after `-i` (there is no `-n`). Like rotate it finds the folder itself and refuses if the name
 is absent or lives in several folders. `--clear SECONDS` (a whole number, 1 to 3600) changes the
 default of 30 seconds.
@@ -141,7 +166,7 @@ It prints one line and never the value:
 Copied MY_API_KEY, clears in 30s
 ```
 
-How the delayed clear works:
+How the delayed clear works on Windows:
 
 1. The value is set with the Win32 clipboard API (not `clip.exe`), together with the formats that
    tell Windows to keep it out of Win+V clipboard history and cloud clipboard sync
@@ -155,20 +180,40 @@ How the delayed clear works:
 4. After the delay the helper clears the clipboard only if the sequence number is still the one
    keyvaulter set, so something you copied since is left alone.
 
+How it works on Linux, where the clipboard holds nothing itself and the program that copied has to stay
+alive to answer each paste:
+
+1. keyvaulter starts a detached copy of itself with an internal subcommand and nothing else on its command
+   line, and hands it the value through a pipe. The value is never in an argument, an environment
+   variable or a file.
+2. That helper takes the clipboard through X11, which GNOME keeps in step with the Wayland clipboard. It
+   also offers `x-kde-passwordManagerHint`, the mark password managers use to stay out of clipboard
+   history. GNOME itself keeps no history; an extension that does has to honour the mark.
+3. When something else is copied, the helper is told so, leaves the clipboard alone and ends.
+4. Otherwise it clears the clipboard after the delay. It gives the clipboard up explicitly, because GNOME
+   keeps a copy of the text and would restore it if the helper just exited. The X server ignores that
+   request if anything was copied since.
+5. If keyvaulter dies before it has given the helper a delay, or the helper is asked to stop (`SIGTERM`, as
+   at sign-out), the helper clears the clipboard at once.
+
 If the helper cannot be started, keyvaulter clears the clipboard at once and exits 4.
 
 Limits, stated plainly:
 
-- A clipboard tool that ignores those formats can still read the value while it is on the clipboard.
+- A clipboard tool that ignores those formats or that mark can still read the value while it is on the
+  clipboard.
 - A remote-desktop clipboard redirect may carry it to the other machine.
 - The value sits briefly in this process's memory (and in the clipboard memory Windows owns) while
   it is handled.
+- On Linux the helper holds the value in memory until the clear, and GNOME keeps its own copy until then.
+  If the helper is killed outright (`kill -9`), GNOME keeps the value on the clipboard.
 - If the machine sleeps during the delay, the clear runs late, after it wakes.
-- The helper is killed if you sign out before it fires, so the clipboard is not cleared by it then.
-- If your terminal puts its commands in a job that kills them when the terminal closes and refuses
+- The helper is killed if you sign out before it fires, so on Windows the clipboard is not cleared by it
+  then.
+- On Windows, if your terminal puts its commands in a job that kills them when the terminal closes and refuses
   breakaway, the helper could not outlive the terminal. keyvaulter detects that, clears the clipboard
   at once and exits 4 with "this terminal would end the clear helper".
-- Run the published `keyvaulter.exe`; under the `dotnet` host the helper cannot be started and copy
+- Run the published program; under the `dotnet` host the helper cannot be started and copy
   fails safe (see above).
 
 Every write prints one line and nothing secret:
@@ -185,7 +230,7 @@ reads the secret back and compares it with what it sent; a mismatch is an error.
 | Option | What happens |
 |---|---|
 | none (default) | A hidden prompt (nothing is echoed), asked twice; the two must match. |
-| `--clip` | Reads the Windows clipboard, then clears it. The clipboard is also cleared when the command is refused or fails, including usage and config errors. |
+| `--clip` | Reads the clipboard, then clears it. The clipboard is also cleared when the command is refused or fails, including usage and config errors. |
 | `--stdin` | Reads one line from redirected stdin. For scripts and tests. Refused (exit 3, "--stdin needs redirected input") when stdin is a terminal. |
 | `-v VALUE` | Works, but see the warning below. |
 
@@ -210,13 +255,21 @@ Set-PSReadLineOption -AddToHistoryHandler {
 }
 ```
 
+### Keeping `-v` lines out of bash history (optional)
+
+Add this to your own `~/.bashrc`:
+
+```sh
+HISTIGNORE="${HISTIGNORE:+$HISTIGNORE:}kv * -v *:keyvaulter * -v *"
+```
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | Success |
 | 2 | Usage error, or missing or malformed config |
-| 3 | Refused: name exists, name absent, folder mismatch, bad name, short value, unknown folder or environment, hidden entries did not match, wrong confirmation, `--stdin` with no redirected input |
+| 3 | Refused: name exists, name absent, folder mismatch, bad name, short value, unknown folder or environment, hidden entries did not match, wrong confirmation, `--stdin` with no redirected input, `--clip` with no clipboard available |
 | 4 | Backend error: HTTP failure, login failure, readback mismatch |
 
 ## Build and test
@@ -225,6 +278,9 @@ Set-PSReadLineOption -AddToHistoryHandler {
 dotnet build
 dotnet test tests/Keyvaulter.Tests/Keyvaulter.Tests.csproj
 ```
+
+On Linux, `xvfb-run -a scripts/smoke-linux-clipboard.sh <published keyvaulter>` checks the clipboard code
+against a real X server with a dummy value (needs `xvfb` and `xclip`). CI runs it.
 
 The version comes from the `VERSION` file at the repo root and is printed by `--version`. See
 `docs/VERSIONING.md` for how it is bumped.
@@ -240,7 +296,7 @@ git tag $v; git push origin $v
 ```
 
 `.github/workflows/release.yml` checks that the tag matches `VERSION` and is on `main`, runs the tests,
-and publishes `keyvaulter.exe` with its SHA-256. If that version is already released, bump `VERSION`
+on Windows and Linux, and publishes `keyvaulter.exe` and `keyvaulter-linux-x64`, each with its SHA-256. If that version is already released, bump `VERSION`
 first. The Scoop bucket picks up a new release within a day, or at once with
 `gh workflow run update -R cogghaus/scoop-bucket`.
 

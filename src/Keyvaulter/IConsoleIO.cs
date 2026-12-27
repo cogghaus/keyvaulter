@@ -18,6 +18,9 @@ public interface IConsoleIO
     /// <summary>True when stdin is redirected (piped or from a file), so --stdin has input to read.</summary>
     bool IsInputRedirected { get; }
 
+    /// <summary>The clipboard text, or null when it holds none. Throws ClipboardUnavailableException when there is no clipboard.</summary>
     string? ReadClipboard();
+
+    /// <summary>Empty the clipboard. Never throws.</summary>
     void ClearClipboard();
 }

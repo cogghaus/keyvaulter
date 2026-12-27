@@ -4,14 +4,17 @@ namespace Keyvaulter;
 
 /// <summary>
 /// Puts a secret on the clipboard so history and cloud sync skip it, and clears it later only if it is still ours.
-/// The production implementation is Win32 and is not covered by unit tests.
+/// The production implementations are <see cref="Win32SecretClipboard"/> and, on Linux, <see cref="HolderSecretClipboard"/>.
 /// </summary>
 public interface ISecretClipboard
 {
-    /// <summary>Set the clipboard text. Returns the clipboard sequence number read after the clipboard is closed.</summary>
+    /// <summary>
+    /// Set the clipboard text. Returns a number that identifies this content: the clipboard sequence number on
+    /// Windows, the holder's process id on Linux.
+    /// </summary>
     uint Put(string value);
 
-    /// <summary>Empty the clipboard only when its sequence number still equals <paramref name="sequence"/>. True if it was cleared.</summary>
+    /// <summary>Empty the clipboard only when it still holds the content <paramref name="sequence"/> identifies. True if it was cleared.</summary>
     bool ClearIfUnchanged(uint sequence);
 }
 

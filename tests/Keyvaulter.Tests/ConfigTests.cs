@@ -49,7 +49,7 @@ public class ConfigTests : IDisposable
     [Fact]
     public void ResolvePath_defaults_to_APPDATA_keyvaulter_config_json()
     {
-        var path = ConfigLoader.ResolvePath(k => k == "APPDATA" ? Path.Combine(_dir, "roaming") : null);
+        var path = ConfigLoader.ResolvePath(k => k == "APPDATA" ? Path.Combine(_dir, "roaming") : null, isWindows: true);
         Assert.Equal(Path.Combine(_dir, "roaming", "keyvaulter", "config.json"), path);
     }
 

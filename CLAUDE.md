@@ -16,7 +16,7 @@ being printed. README.md is the user-facing spec; read it first.
    operation, name and HTTP status.
 6. This repo is public. No homelab specifics anywhere in it or its history: no real URLs, hostnames,
    ids, folder or environment names, machine names, user names or profile paths. They live in the
-   local `%APPDATA%\keyvaulter\config.json`; only `config.example.json` (placeholders) is committed.
+   local config file (`%APPDATA%\keyvaulter\config.json`, on Linux `~/.config/keyvaulter/config.json`); only `config.example.json` (placeholders) is committed.
 7. All console, clipboard and clock access goes through `IConsoleIO` / injected delegates, and the
    backend through `ISecretTarget`, so tests drive everything with fakes. No real network or
    credentials in tests.
@@ -27,18 +27,21 @@ being printed. README.md is the user-facing spec; read it first.
 dotnet build
 dotnet test tests/Keyvaulter.Tests/Keyvaulter.Tests.csproj
 dotnet publish src/Keyvaulter -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o <folder>
+dotnet publish src/Keyvaulter -c Release -r linux-x64 --self-contained false -p:PublishSingleFile=true -o <folder>
+xvfb-run -a scripts/smoke-linux-clipboard.sh <folder>/keyvaulter   # Linux clipboard, needs xvfb and xclip
 ```
 
 ## Where things live
 
 | Path | What |
 |---|---|
-| `src/Keyvaulter/` | Console app (assembly `keyvaulter`): `App` (commands, exit codes), `ArgParser`, `Rules`, `Config`, `InfisicalClient`, `SystemConsoleIO`, `Program` (wiring) |
+| `src/Keyvaulter/` | Console app (assembly `keyvaulter`): `App` (commands, exit codes), `ArgParser`, `Rules`, `Config`, `InfisicalClient`, `SystemConsoleIO`, `Program` (wiring). Clipboard: `Win32*` and `ProcessClearScheduler` on Windows; `X11Clipboard`, `ClipboardHolder` (the helper) and `HolderSecretClipboard` (starts it) on Linux |
 | `tests/Keyvaulter.Tests/` | xUnit tests and fakes (`TestSupport.cs`) |
 | `VERSION` | Single source of the version; the csproj reads it, `--version` prints it |
 | `config.example.json` | Placeholder config; the real one is outside the repo |
+| `install.sh` | Linux install and update; depends on the release asset name `keyvaulter-linux-x64` |
 | `docs/VERSIONING.md` | How the bump hook works |
-| `.github/workflows/release.yml` | Tag `vX.Y.Z` on main: test, publish the exe and its SHA-256 as a GitHub release (README, "Release"). The Scoop manifest lives in the separate scoop-bucket repo |
+| `.github/workflows/release.yml` | Tag `vX.Y.Z` on main: test, publish the Windows exe and the Linux binary with their SHA-256 as a GitHub release (README, "Release"). The Scoop manifest lives in the separate scoop-bucket repo |
 
 ## Known traps
 
@@ -50,4 +53,7 @@ dotnet publish src/Keyvaulter -c Release -r win-x64 --self-contained false -p:Pu
   `SecretRef.Folder` is "" for the root); `rotate` and `remove` still look in the configured folders.
 - `--stdin` needs `IConsoleIO.IsInputRedirected`; `baseUrl` must be https; creds values lose one
   pair of matching surrounding quotes.
+- Linux clipboard: GNOME restores its own copy of the text when the owner exits, so clearing means giving the
+  selection up explicitly (`X11Clipboard.Release`), never just ending the helper. GNOME offers no Wayland
+  clipboard access to a program without a focused window, hence X11.
 - `core.hooksPath` must stay `.githooks` (the template hook chains to the global gitleaks hook).

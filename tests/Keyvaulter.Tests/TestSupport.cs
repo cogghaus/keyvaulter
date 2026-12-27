@@ -47,7 +47,8 @@ public sealed class FakeIO : IConsoleIO
 
     public bool IsInputRedirected { get; set; } = true;
     public string? ReadStdinLine() => Stdin.Count > 0 ? Stdin.Dequeue() : null;
-    public string? ReadClipboard() => Clipboard;
+    public Exception? ClipboardFail { get; set; }
+    public string? ReadClipboard() => ClipboardFail != null ? throw ClipboardFail : Clipboard;
 
     public void ClearClipboard()
     {

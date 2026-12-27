@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Keyvaulter;
 
-/// <summary>The real console: hidden prompt via ReadKey, Windows clipboard via user32 (no WinForms, no window).</summary>
+/// <summary>The real console: hidden prompt via ReadKey, clipboard via user32 on Windows and X11 on Linux.</summary>
 public sealed class SystemConsoleIO : IConsoleIO
 {
     public void WriteOut(string line) => Console.Out.WriteLine(line);
@@ -42,6 +42,7 @@ public sealed class SystemConsoleIO : IConsoleIO
 
     public string? ReadClipboard()
     {
+        if (OperatingSystem.IsLinux()) return X11Clipboard.ReadText();
         if (!OperatingSystem.IsWindows() || !TryOpen()) return null;
         try
         {
@@ -57,6 +58,15 @@ public sealed class SystemConsoleIO : IConsoleIO
 
     public void ClearClipboard()
     {
+        if (OperatingSystem.IsLinux())
+        {
+            bool cleared;
+            try { cleared = X11Clipboard.Clear(); }
+            catch (ClipboardUnavailableException) { return; } // no clipboard, so nothing was read from it either
+            catch { cleared = false; }
+            if (!cleared) WriteErr("warning: the clipboard could not be cleared; clear it yourself.");
+            return;
+        }
         if (!OperatingSystem.IsWindows() || !TryOpen()) return;
         try { NativeMethods.EmptyClipboard(); }
         finally { NativeMethods.CloseClipboard(); }

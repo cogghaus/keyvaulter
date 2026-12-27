@@ -25,11 +25,18 @@ public issue for a vulnerability.
 - Command-line arguments: parsed strictly; usage errors never echo argv.
 - Value input: hidden prompt, clipboard (cleared after reading), stdin, or `-v`.
   The only output path for a stored value is `copy`, and that goes to the clipboard, never the console.
-- `copy`: reads one secret from Infisical and puts it on the clipboard through the Win32 API, with the
-  formats that exclude it from clipboard history and cloud sync. It prints only the name and the delay.
-- The hidden `__clear-clipboard` helper subcommand: takes two numbers (clipboard sequence number and
+- `copy`: reads one secret from Infisical and puts it on the clipboard. On Windows it uses the Win32 API,
+  with the formats that exclude it from clipboard history and cloud sync; on Linux it uses X11, with the
+  `x-kde-passwordManagerHint` mark that history tools are expected to honour. It prints only the name and the delay.
+- The hidden `__clear-clipboard` helper subcommand (Windows): takes two numbers (clipboard sequence number and
   delay), reads no config and no secret, prints nothing, and clears the clipboard only if the
   sequence number still matches.
+- The hidden `__hold-clipboard` helper subcommand (Linux): takes the value and then the delay on stdin, from
+  the pipe of the command that started it, and nothing on its command line. It reads no config, prints
+  only fixed status words to that pipe, and owns the clipboard until the delay ends, something else is
+  copied, it is asked to stop, or the command goes away before giving a delay.
+- `install.sh` (Linux): downloads the latest release over HTTPS and checks its SHA-256. The checksum comes
+  from the same release, so it catches a damaged download, not a compromised release.
 - The config file and the credentials file: validated; errors name the file, never its contents.
 - Infisical HTTP responses: parsed as JSON; error text never includes a response body.
 
@@ -44,10 +51,14 @@ public issue for a vulnerability.
 - `-v VALUE` puts the value in shell history and the process command line. The tool warns; the
   hidden prompt is the default for that reason.
 - `copy` leaves the value on the clipboard until the delay ends (default 30 seconds). Clipboard tools
-  that ignore the exclusion formats can read it meanwhile, and a remote-desktop clipboard redirect
+  that ignore the exclusion formats or the mark can read it meanwhile, and a remote-desktop clipboard redirect
   may carry it. The value is briefly in process memory. If the machine sleeps the clear runs late,
-  and the helper is killed if the user signs out. The helper's command line carries numbers only.
-- `copy` reads the clipboard sequence number after it closes the clipboard, because that is the only
+  and the helper is killed if the user signs out (on Linux it clears first, if it is asked to stop). The
+  Windows helper's command line carries numbers only; the Linux helper's carries nothing.
+- On Linux the helper holds the value in memory until the clear, and GNOME Shell keeps a copy too. If the
+  helper is killed with `SIGKILL`, that copy stays on the clipboard. Any program that can reach the X
+  display can read the clipboard meanwhile.
+- On Windows, `copy` reads the clipboard sequence number after it closes the clipboard, because that is the only
   reading that includes every change we made. If another program writes to the clipboard in the instant
   between our close and that read, the helper could later clear that program's content instead.
 - The fingerprint is a truncated SHA-256 of the value; it is meant for equality checks, not secrecy.
