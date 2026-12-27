@@ -3,10 +3,9 @@
 #
 # WHY THE CHAIN MATTERS, and why the naive version of this hook is dangerous:
 #
-# Setting `core.hooksPath = .githooks` REPLACES the global hook at G:/dev/_git-hooks/ rather than
-# adding to it. The global hook is what runs `gitleaks` as a HARD BLOCK on every push. So a repo
-# that opts into version bumping this way SILENTLY LOSES SECRET SCANNING. As of 2026-07-28 that
-# had happened to 11 of 17 repos under G:\dev.
+# Setting `core.hooksPath = .githooks` REPLACES the shared hook that a global hooksPath points to,
+# rather than adding to it. The global hook is what runs `gitleaks` as a HARD BLOCK on every push. So a repo
+# that opts into version bumping this way SILENTLY LOSES SECRET SCANNING.
 #
 # The second subtlety: git feeds the ref lines on STDIN. The original hook consumed them in a
 # `while read` loop, so anything chained afterwards would receive an empty stdin and scan nothing.
@@ -46,7 +45,7 @@ fi
 
 # --- 2. chain to the global hook (gitleaks HARD BLOCK + cleanup checks) --------------
 # Deliberately NOT guarded by `|| true`. If gitleaks finds a secret, this push must fail.
-GLOBAL="G:/dev/_git-hooks/pre-push"; [ -f "$GLOBAL" ] || GLOBAL="$HOME/dev/_git-hooks/pre-push"
+GLOBAL="$HOME/dev/_git-hooks/pre-push"
 if [ -f "$GLOBAL" ]; then
   printf '%s\n' "$STDIN_DATA" | sh "$GLOBAL" "$@"
   exit 0
