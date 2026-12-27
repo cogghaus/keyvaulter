@@ -38,6 +38,11 @@ wait "$pid"
 sleep 2
 expect 'something copied since is left alone' 'copied later' "$(clip)"
 
+# A value that is refused before the clipboard is taken must not disturb what is on it.
+refused="$(head -c 200001 /dev/zero | base64 -w0 | "$kv" __hold-clipboard || true)"
+expect 'a value that is too large is refused' failed-clean "$refused"
+expect 'and the clipboard is left alone' 'copied later' "$(clip)"
+
 # A usage error with --clip still clears the clipboard, whoever owns it.
 "$kv" add --clip 2>/dev/null || true
 expect '--clip clears the clipboard' '' "$(clip)"

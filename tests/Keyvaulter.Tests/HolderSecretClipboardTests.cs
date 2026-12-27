@@ -59,6 +59,26 @@ public class HolderSecretClipboardTests
     }
 
     [Fact]
+    public void A_late_confirmation_is_not_mistaken_for_the_answer_to_clear()
+    {
+        var (code, io) = Copy(() => new FakeHolder("set", null, "armed", "cleared"));
+        Assert.Equal(4, code);
+        Assert.Contains("clipboard cleared", io.Err);
+    }
+
+    [Fact]
+    public void A_reply_that_comes_after_the_timeout_is_read_by_the_next_call()
+    {
+        var line = new TaskCompletionSource<string?>();
+        var reads = 0;
+        var replies = new ReplyReader(() => { reads++; return line.Task; });
+        Assert.Null(replies.Next(TimeSpan.FromMilliseconds(1)));
+        line.SetResult("armed");
+        Assert.Equal("armed", replies.Next(TimeSpan.FromSeconds(5)));
+        Assert.Equal(1, reads);
+    }
+
+    [Fact]
     public void No_display_is_named_and_exits_4()
     {
         var (code, io) = Copy(() => new FakeHolder("unavailable no X11 display"));

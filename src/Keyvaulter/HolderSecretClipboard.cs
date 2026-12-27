@@ -84,8 +84,11 @@ internal sealed class HolderSecretClipboard(Func<IHolderProcess> start) : ISecre
     {
         var holder = Current(sequence);
         holder.WriteLine(ClipboardHolder.Clear);
+        var reply = holder.ReadLine(ReplyTimeout);
+        // When the delay was not confirmed in time, that confirmation can still arrive first.
+        if (reply == ClipboardHolder.Armed) reply = holder.ReadLine(ReplyTimeout);
         // Throwing here makes the command say that the clipboard could not be cleared.
-        return holder.ReadLine(ReplyTimeout) == ClipboardHolder.Cleared
+        return reply == ClipboardHolder.Cleared
             ? true
             : throw new InvalidOperationException("the clipboard helper did not confirm the clear");
     }
@@ -103,8 +106,13 @@ internal sealed class HolderSecretClipboard(Func<IHolderProcess> start) : ISecre
 internal sealed class HolderProcess : IHolderProcess
 {
     private readonly Process _process;
+    private readonly ReplyReader _replies;
 
-    private HolderProcess(Process process) => _process = process;
+    private HolderProcess(Process process)
+    {
+        _process = process;
+        _replies = new ReplyReader(process.StandardOutput.ReadLineAsync);
+    }
 
     public static IHolderProcess Start()
     {
@@ -133,11 +141,22 @@ internal sealed class HolderProcess : IHolderProcess
         _process.StandardInput.Flush();
     }
 
-    public string? ReadLine(TimeSpan timeout)
-    {
-        var read = _process.StandardOutput.ReadLineAsync();
-        return read.Wait(timeout) ? read.Result : null;
-    }
+    public string? ReadLine(TimeSpan timeout) => _replies.Next(timeout);
 
     public void CloseInput() => _process.StandardInput.Close();
+}
+
+/// <summary>Reads replies with a timeout. A read that timed out stays pending and serves the next call.</summary>
+internal sealed class ReplyReader(Func<Task<string?>> readLine)
+{
+    private Task<string?>? _pending;
+
+    public string? Next(TimeSpan timeout)
+    {
+        _pending ??= readLine();
+        if (!_pending.Wait(timeout)) return null;
+        var line = _pending.Result;
+        _pending = null;
+        return line;
+    }
 }

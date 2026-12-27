@@ -151,6 +151,23 @@ public class ClipboardHolderTests
     }
 
     [Fact]
+    public void Clears_at_once_when_told_to_after_the_delay_was_given()
+    {
+        Assert.Equal(0, Run(new Pipe(true, Encoded, "after 3600", "clear")));
+        Assert.Null(_clip.Current);
+        Assert.Equal("set\narmed\ncleared\n", _out.ToString());
+        Assert.True((_clip.Served - _armedAt).TotalSeconds < 3000);
+    }
+
+    [Fact]
+    public void Keeps_holding_when_the_command_ends_after_giving_the_delay()
+    {
+        Assert.Equal(0, Run(new Pipe(false, Encoded, "after 60")));
+        Assert.InRange((_clip.Served - _armedAt).TotalSeconds, 59, 61);
+        Assert.Equal("set\narmed\n", _out.ToString());
+    }
+
+    [Fact]
     public void Says_unavailable_with_the_cause_when_there_is_no_clipboard()
     {
         var code = ClipboardHolder.Run(new Pipe(true, Encoded), _out,

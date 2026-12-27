@@ -22,7 +22,7 @@ internal interface IClipboardOwnership : IDisposable
 /// asked to stop, or when the command that started it goes away before giving a delay. It never prints the value.
 /// </summary>
 /// <remarks>
-/// Lines in: the value as base64, then "after SECONDS" or "clear".
+/// Lines in: the value as base64, then "after SECONDS" or "clear". "clear" also works after "after SECONDS".
 /// Lines out, one per line in: "set", "failed-clean", "failed" or "unavailable CAUSE"; then "armed", "cleared" or "failed".
 /// </remarks>
 internal static class ClipboardHolder
@@ -99,8 +99,16 @@ internal static class ClipboardHolder
 
             var deadline = elapsed() + TimeSpan.FromSeconds(seconds);
             Reply(output, Armed);
+            // End of input is normal now (the command is done); only "clear" (it missed our answer) ends the wait.
+            next = Task.Run(input.ReadLine, CancellationToken.None);
             while (!stop.IsCancellationRequested)
             {
+                if (next.IsCompletedSuccessfully && next.Result == Clear)
+                {
+                    var cleared = TryRelease(clipboard);
+                    Reply(output, cleared ? Cleared : Failed);
+                    return cleared ? App.Ok : App.BackendError;
+                }
                 var left = deadline - elapsed();
                 if (left <= TimeSpan.Zero) break;
                 if (!clipboard.Serve(left < Slice ? left : Slice)) return App.Ok; // something else was copied: leave it alone

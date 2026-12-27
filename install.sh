@@ -28,9 +28,9 @@ main() {
   chmod 755 "$tmp/$asset"
   mv -f "$tmp/$asset" "$bin/keyvaulter"
 
-  if [ -L "$bin/kv" ] || [ ! -e "$bin/kv" ]; then
-    ln -sfn keyvaulter "$bin/kv"
-  else
+  if [ ! -e "$bin/kv" ] && [ ! -L "$bin/kv" ]; then
+    ln -s keyvaulter "$bin/kv"
+  elif [ "$(readlink "$bin/kv")" != keyvaulter ]; then
     echo "note: $bin/kv already exists and is not ours, so the kv shortcut was not added."
   fi
 

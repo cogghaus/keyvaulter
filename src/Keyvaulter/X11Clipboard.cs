@@ -30,8 +30,7 @@ internal sealed class X11Clipboard : IClipboardOwnership
     private readonly IntPtr _c;
     private readonly uint _window, _clipboard, _targets, _timestamp, _utf8String, _utf8Mime, _textMime, _hint, _incr, _property;
     private byte[] _content = [];
-    private bool _targetsOnly;
-    private bool _targetsServed;
+    private bool _textServed;
     private bool _ours;
     private uint _since;
 
@@ -83,19 +82,24 @@ internal sealed class X11Clipboard : IClipboardOwnership
         return x.Read();
     }
 
-    /// <summary>Empty the clipboard, whoever owns it. False when text is still there afterwards.</summary>
+    /// <summary>
+    /// Empty the clipboard, whoever owns it. False when text is still there afterwards, or when a Wayland desktop
+    /// did not confirm that it dropped its own content, which the X11 side alone cannot show.
+    /// </summary>
     public static bool Clear()
     {
+        var wayland = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
         using var x = new X11Clipboard();
         for (var attempt = 1; attempt <= 3; attempt++)
         {
-            // Take it over offering no text, let the desktop notice that, then give it up.
-            x._targetsOnly = true;
+            // Replace the content with empty text, then give the clipboard up. GNOME asks for the text only after
+            // it has made us the owner on the Wayland side too, so that request is the confirmation we need.
             x.Own([]);
             var watch = Stopwatch.StartNew();
-            while (!x._targetsServed && watch.ElapsedMilliseconds < 300) x.Serve(TimeSpan.FromMilliseconds(20));
-            x.Serve(TimeSpan.FromMilliseconds(50 * attempt));
+            var max = wayland ? 1500 : 300;
+            while (!x._textServed && watch.ElapsedMilliseconds < max && x.Serve(TimeSpan.FromMilliseconds(20))) { }
             x.Release();
+            if (wayland && !x._textServed) continue;
             Thread.Sleep(50 * attempt);
             if (x.Read() == null) return true;
         }
@@ -108,7 +112,7 @@ internal sealed class X11Clipboard : IClipboardOwnership
     {
         if (utf8.Length > MaxBytes) throw new InvalidOperationException("the value is too large for the clipboard");
         _content = (byte[])utf8.Clone();
-        _targetsServed = false;
+        _textServed = false;
         _since = ServerTime();
         xcb_set_selection_owner(_c, _window, _clipboard, _since);
         if (Owner() != _window) throw new InvalidOperationException("the clipboard was refused");
@@ -131,6 +135,8 @@ internal sealed class X11Clipboard : IClipboardOwnership
 
     public bool Release()
     {
+        // Never claimed it. Time 0 would mean "now" to the X server and clear someone else's content.
+        if (_since == CurrentTime) return true;
         xcb_set_selection_owner(_c, None, _clipboard, _since);
         var gone = Owner() != _window; // the round trip also makes sure the request was processed
         _ours = false;
@@ -159,16 +165,17 @@ internal sealed class X11Clipboard : IClipboardOwnership
 
         if (ok && target == _targets)
         {
-            uint[] list = _targetsOnly
-                ? [_targets, _timestamp]
-                : [_targets, _timestamp, _utf8Mime, _utf8String, _textMime, _hint];
+            uint[] list = [_targets, _timestamp, _utf8Mime, _utf8String, _textMime, _hint];
             xcb_change_property(_c, 0, requestor, property, AtomAtom, 32, (uint)list.Length, MemoryMarshal.AsBytes(list.AsSpan()).ToArray());
         }
         else if (ok && target == _timestamp)
             xcb_change_property(_c, 0, requestor, property, AtomInteger, 32, 1, BitConverter.GetBytes(_since));
-        else if (ok && !_targetsOnly && (target == _utf8String || target == _utf8Mime || target == _textMime))
+        else if (ok && (target == _utf8String || target == _utf8Mime || target == _textMime))
+        {
             xcb_change_property(_c, 0, requestor, property, target, 8, (uint)_content.Length, _content);
-        else if (ok && !_targetsOnly && target == _hint)
+            _textServed = true;
+        }
+        else if (ok && target == _hint)
             xcb_change_property(_c, 0, requestor, property, target, 8, 6, "secret"u8.ToArray());
         else
             property = None;
@@ -182,7 +189,6 @@ internal sealed class X11Clipboard : IClipboardOwnership
         BitConverter.TryWriteBytes(reply.AsSpan(20), property);
         xcb_send_event(_c, 0, requestor, 0, reply);
         xcb_flush(_c);
-        if (ok && target == _targets) _targetsServed = true;
     }
 
     // ---- reading ----
