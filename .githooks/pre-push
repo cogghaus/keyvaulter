@@ -46,7 +46,7 @@ fi
 
 # --- 2. chain to the global hook (gitleaks HARD BLOCK + cleanup checks) --------------
 # Deliberately NOT guarded by `|| true`. If gitleaks finds a secret, this push must fail.
-GLOBAL="G:/dev/_git-hooks/pre-push"
+GLOBAL="G:/dev/_git-hooks/pre-push"; [ -f "$GLOBAL" ] || GLOBAL="$HOME/dev/_git-hooks/pre-push"
 if [ -f "$GLOBAL" ]; then
   printf '%s\n' "$STDIN_DATA" | sh "$GLOBAL" "$@"
 fi
