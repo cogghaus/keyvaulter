@@ -6,7 +6,8 @@ namespace Keyvaulter;
 public sealed record ParsedArgs
 {
     public string? Command { get; init; }
-    public bool Infisical { get; init; }
+    /// <summary>The flag that picks a vault, as typed (-i, --infisical); null for the default vault. Checked against the config later.</summary>
+    public string? VaultFlag { get; init; }
     public string? Name { get; init; }
     public string? Folder { get; init; }
     public string? Environment { get; init; }
@@ -39,8 +40,8 @@ public static class ArgParser
         var command = args[0];
         if (!Commands.Contains(command)) return Fail("unknown command");
 
-        bool infisical = false, clip = false, stdin = false;
-        string? name = null, folder = null, env = null, value = null, confirm = null;
+        bool clip = false, stdin = false;
+        string? vault = null, name = null, folder = null, env = null, value = null, confirm = null;
         int? clear = null;
 
         for (var i = 1; i < args.Length; i++)
@@ -54,21 +55,10 @@ public static class ArgParser
 
             switch (a)
             {
-                case "-i":
-                case "--infisical":
-                    if (command == "copy")
-                    {
-                        if (infisical) return Fail("copy takes -i only once"); // a second -i must not silently replace the name
-                        // copy takes its name right after -i: copy -i NAME
-                        if (i + 1 >= args.Length || args[i + 1].StartsWith('-')) return Fail("copy needs a name right after -i");
-                        name = args[++i];
-                    }
-                    infisical = true;
-                    break;
                 case "--clip": clip = true; break;
                 case "--stdin": stdin = true; break;
                 case "-n":
-                    if (command == "copy") return Fail("copy takes the name right after -i, not -n");
+                    if (name != null) return Fail("the name is given twice");
                     if ((name = Next()) == null) return Fail("-n needs a name");
                     break;
                 case "-f": if ((folder = Next()) == null) return Fail("-f needs a folder"); break;
@@ -84,11 +74,18 @@ public static class ArgParser
                     clear = secs;
                     break;
                 default:
-                    return Fail(a.StartsWith('-') ? "unknown option" : "unexpected argument");
+                    if (VaultConfig.LooksLikeFlag(a))
+                    {
+                        if (vault != null) return Fail("only one vault flag is allowed");
+                        vault = a;
+                        break;
+                    }
+                    if (a.StartsWith('-')) return Fail("unknown option");
+                    if (command != "copy" || name != null) return Fail("unexpected argument");
+                    name = a; // copy NAME
+                    break;
             }
         }
-
-        if (!infisical) return Fail("no target given; use -i / --infisical");
 
         var sources = (value != null ? 1 : 0) + (clip ? 1 : 0) + (stdin ? 1 : 0);
         if (sources > 1) return Fail("use only one of -v, --clip, --stdin");
@@ -97,11 +94,12 @@ public static class ArgParser
         if (!takesValue && sources > 0) return Fail($"{command} takes no value option");
         if (command != "remove" && confirm != null) return Fail("--confirm is only for remove");
         if (command == "list" && name != null) return Fail("list takes no -n");
+        if (command == "copy" && name == null) return Fail("copy needs a NAME");
         if (command is "rotate" or "remove" && name == null) return Fail($"{command} needs -n NAME");
 
         return new ParsedArgs
         {
-            Command = command, Infisical = true, Name = name, Folder = folder, Environment = env,
+            Command = command, VaultFlag = vault, Name = name, Folder = folder, Environment = env,
             Value = value, Clip = clip, Stdin = stdin, Confirm = confirm, ClearSeconds = clear,
         };
     }

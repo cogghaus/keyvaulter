@@ -51,6 +51,9 @@ scripts/test-apt.sh <folder>/keyvaulter   # apt install/upgrade/remove; root, on
   generic message). Name and folder checks happen before any prompt.
 - `RunAsync` decides from argv, before parsing, whether `--clip` or `-v` were given: the clipboard
   is cleared in a `finally` on every path, and the `-v` history warning is printed once up front.
+- Vault flags come from the config (`VaultConfig`, `KeyvaulterConfig.Pick`), so the parser only collects
+  something that looks like one and `App` checks it after loading the config. A new option's name or letter
+  must join `VaultConfig.Reserved`.
 - `add` duplicate check = `ISecretTarget.ListAllAsync` (whole environment, one recursive call,
   `SecretRef.Folder` is "" for the root); `rotate` and `remove` still look in the configured folders.
 - `--stdin` needs `IConsoleIO.IsInputRedirected`; `baseUrl` must be https; creds values lose one

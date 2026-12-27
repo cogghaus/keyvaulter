@@ -15,10 +15,10 @@ public static class Program
         var app = new App(
             new SystemConsoleIO(),
             () => ConfigLoader.Load(ConfigLoader.ResolvePath(Environment.GetEnvironmentVariable)),
-            cfg => new InfisicalClient(
+            vault => new InfisicalClient(
                 http,
-                cfg.Infisical,
-                CredsFile.Load(ConfigLoader.ExpandPath(cfg.Infisical.CredsPath, Environment.GetEnvironmentVariable))),
+                vault.Infisical,
+                CredsFile.Load(ConfigLoader.ExpandPath(vault.Infisical.CredsPath, Environment.GetEnvironmentVariable))),
             () => DateTime.Now,
             VersionInfo.Current,
             OperatingSystem.IsWindows() ? new Win32SecretClipboard() : linuxClipboard,

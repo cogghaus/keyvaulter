@@ -12,15 +12,15 @@ public sealed class App
         keyvaulter (alias kv): hand a secret to your secrets store without pasting it in chat.
 
         Usage:
-          keyvaulter add    -i [-n NAME] [-f FOLDER] [-e ENV] [-v VALUE | --clip | --stdin]
-          keyvaulter rotate -i  -n NAME  [-f FOLDER] [-e ENV] [-v VALUE | --clip | --stdin]
-          keyvaulter list   -i [-f FOLDER] [-e ENV]
-          keyvaulter remove -i  -n NAME  [-f FOLDER] [-e ENV] [--confirm NAME]
-          keyvaulter copy -i NAME [-f FOLDER] [-e ENV] [--clear SECONDS]
+          keyvaulter add    [VAULT] [-n NAME] [-f FOLDER] [-e ENV] [-v VALUE | --clip | --stdin]
+          keyvaulter rotate [VAULT]  -n NAME  [-f FOLDER] [-e ENV] [-v VALUE | --clip | --stdin]
+          keyvaulter list   [VAULT] [-f FOLDER] [-e ENV]
+          keyvaulter remove [VAULT]  -n NAME  [-f FOLDER] [-e ENV] [--confirm NAME]
+          keyvaulter copy   [VAULT] NAME [-f FOLDER] [-e ENV] [--clear SECONDS]
           keyvaulter --version | --help
 
-        Targets:
-          -i, --infisical   Infisical (the only target today)
+        VAULT picks a vault from your config file, by its name (--infisical) or its alias (-i).
+        Without it the default vault is used, or the only one.
 
         Value input (add, rotate); with none of these the value is prompted twice, hidden:
           -v VALUE          pass the value (it lands in your shell history; a warning is printed)
@@ -37,7 +37,7 @@ public sealed class App
 
     private readonly IConsoleIO _io;
     private readonly Func<KeyvaulterConfig> _loadConfig;
-    private readonly Func<KeyvaulterConfig, ISecretTarget> _createTarget;
+    private readonly Func<VaultConfig, ISecretTarget> _createTarget;
     private readonly Func<DateTime> _now;
     private readonly string _version;
     private readonly ISecretClipboard? _secretClipboard;
@@ -47,7 +47,7 @@ public sealed class App
     public App(
         IConsoleIO io,
         Func<KeyvaulterConfig> loadConfig,
-        Func<KeyvaulterConfig, ISecretTarget> createTarget,
+        Func<VaultConfig, ISecretTarget> createTarget,
         Func<DateTime> localNow,
         string version,
         ISecretClipboard? secretClipboard = null,
@@ -66,6 +66,9 @@ public sealed class App
 
     /// <summary>Secrets seen during one run; scrubbed from every message we print.</summary>
     private readonly List<string> _known = new();
+
+    /// <summary>Says which vault a line is about; empty when the config has only one.</summary>
+    private string _vaultTag = "";
 
     public async Task<int> RunAsync(string[] args, CancellationToken ct = default)
     {
@@ -110,12 +113,15 @@ public sealed class App
         if (p.Version) { _io.WriteOut(_version); return Ok; }
         if (p.Help) { _io.WriteOut(HelpText); return Ok; }
 
-        KeyvaulterConfig config;
+        InfisicalConfig cfg;
         ISecretTarget target;
         try
         {
-            config = _loadConfig();
-            target = _createTarget(config);
+            var config = _loadConfig();
+            var vault = config.Pick(p.VaultFlag);
+            if (config.Vaults.Count > 1) _vaultTag = $" vault={vault.Name}";
+            cfg = vault.Infisical;
+            target = _createTarget(vault);
         }
         catch (ConfigException ex)
         {
@@ -133,11 +139,11 @@ public sealed class App
         {
             return p.Command switch
             {
-                "add" => await AddAsync(p, config.Infisical, target, ct),
-                "rotate" => await RotateAsync(p, config.Infisical, target, ct),
-                "list" => await ListAsync(p, config.Infisical, target, ct),
-                "remove" => await RemoveAsync(p, config.Infisical, target, ct),
-                "copy" => await CopyAsync(p, config.Infisical, target, ct),
+                "add" => await AddAsync(p, cfg, target, ct),
+                "rotate" => await RotateAsync(p, cfg, target, ct),
+                "list" => await ListAsync(p, cfg, target, ct),
+                "remove" => await RemoveAsync(p, cfg, target, ct),
+                "copy" => await CopyAsync(p, cfg, target, ct),
                 _ => Usage,
             };
         }
@@ -179,7 +185,7 @@ public sealed class App
 
         var value = GetValue(p);
         var result = await target.CreateAsync(name, folder, env, value, ct);
-        _io.WriteOut(Line("created", result));
+        _io.WriteOut(Line("created", result) + _vaultTag);
         return Ok;
     }
 
@@ -192,7 +198,7 @@ public sealed class App
 
         var value = GetValue(p);
         var result = await target.UpdateAsync(name, folder, env, value, ct);
-        _io.WriteOut(Line("updated", result));
+        _io.WriteOut(Line("updated", result) + _vaultTag);
         return Ok;
     }
 
@@ -219,12 +225,12 @@ public sealed class App
         var (_, env) = Scope(p, cfg);
         var folder = await Locate(target, cfg, env, name, p.Folder, ct);
 
-        var typed = p.Confirm ?? _io.ReadLine($"Type {name} to confirm removal from /{folder} ({env}): ");
+        var typed = p.Confirm ?? _io.ReadLine($"Type {name} to confirm removal from /{folder} ({env}){_vaultTag}: ");
         if (!string.Equals(typed, name, StringComparison.Ordinal))
             throw new RefusedException("confirmation did not match the secret name; nothing was removed.");
 
         await target.DeleteAsync(name, folder, env, ct);
-        _io.WriteOut($"deleted {name} folder={folder} environment={env}");
+        _io.WriteOut($"deleted {name} folder={folder} environment={env}{_vaultTag}");
         return Ok;
     }
 
@@ -289,7 +295,7 @@ public sealed class App
                 : $"could not start the clipboard clear helper{cause} and the clipboard could NOT be cleared; clear it yourself");
         }
 
-        _io.WriteOut($"Copied {name}, clears in {seconds}s");
+        _io.WriteOut($"Copied {name}, clears in {seconds}s{_vaultTag}");
         return Ok;
     }
 

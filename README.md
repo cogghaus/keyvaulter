@@ -5,8 +5,8 @@ a ticket or a terminal log. You run it, type (or pipe) the value, and it stores 
 only the name, the length and a short fingerprint. The value is never printed, logged or put in an
 error message.
 
-Today the only target is [Infisical](https://infisical.com) (`-i` / `--infisical`). The backend sits
-behind an interface (`ISecretTarget`), so other targets can be added later.
+Today the only kind of vault is [Infisical](https://infisical.com), and you can set up several of them. The
+backend sits behind an interface (`ISecretTarget`), so other kinds can be added later.
 
 The binary is `keyvaulter`; the install also provides a `kv` shim.
 
@@ -87,20 +87,32 @@ never committed. Start from `config.example.json`:
 
 ```json
 {
-  "infisical": {
-    "baseUrl": "https://infisical.example.com",
-    "projectId": "00000000-0000-0000-0000-000000000000",
-    "credsPath": "C:/path/to/infisical-creds.env",
-    "folders": ["folder-one", "folder-two"],
-    "defaultFolder": "folder-one",
-    "defaultEnvironment": "prod",
-    "environments": ["prod", "dev"]
-  }
+  "vaults": [
+    {
+      "name": "infisical",
+      "alias": "i",
+      "default": true,
+      "type": "infisical",
+      "baseUrl": "https://infisical.example.com",
+      "projectId": "00000000-0000-0000-0000-000000000000",
+      "credsPath": "C:/path/to/infisical-creds.env",
+      "folders": ["folder-one", "folder-two"],
+      "defaultFolder": "folder-one",
+      "defaultEnvironment": "prod",
+      "environments": ["prod", "dev"]
+    }
+  ]
 }
 ```
 
+Each entry in `vaults` is one vault:
+
 | Key | Meaning |
 |---|---|
+| `name` | Picks this vault on the command line: `"name": "work"` gives `--work`. Lowercase letters, digits and dashes, and not the name of an option. |
+| `alias` | Optional short form, one lowercase letter or digit: `"alias": "w"` gives `-w`. Not `n`, `f`, `e`, `v` or `h`, which are options. |
+| `default` | Optional. `true` on the vault to use when the command names none. With one vault it is not needed. |
+| `type` | `infisical`, the only kind today |
 | `baseUrl` | Your Infisical server. Must be an `https://` URL; anything else is refused (exit 2), because the credentials are sent to it. |
 | `projectId` | The Infisical project (workspace) id |
 | `credsPath` | A `KEY=VALUE` file with `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` (a universal-auth machine identity). `%VAR%` is expanded, and on Linux a leading `~/`. On Linux, `chmod 600` this file. One pair of matching surrounding quotes around a value (`KEY="v"` or `KEY='v'`) is stripped. |
@@ -111,19 +123,25 @@ never committed. Start from `config.example.json`:
 
 A missing or malformed config prints a clear message and exits 2.
 
+The older form, a single `"infisical": { ... }` object in place of `vaults`, still works. It counts as one
+default vault with the name `infisical` and the alias `i`.
+
 ## Commands
 
 Names are `UPPER_SNAKE_CASE` (`^[A-Z][A-Z0-9_]*$`). Values shorter than 8 characters are refused. A
 trailing CR/LF on the value is trimmed; nothing else is.
 
 ```text
-keyvaulter add    -i [-n NAME] [-f FOLDER] [-e ENV] [-v VALUE | --clip | --stdin]
-keyvaulter rotate -i  -n NAME  [-f FOLDER] [-e ENV] [-v VALUE | --clip | --stdin]
-keyvaulter list   -i [-f FOLDER] [-e ENV]
-keyvaulter remove -i  -n NAME  [-f FOLDER] [-e ENV] [--confirm NAME]
-keyvaulter copy -i NAME [-f FOLDER] [-e ENV] [--clear SECONDS]
+keyvaulter add    [VAULT] [-n NAME] [-f FOLDER] [-e ENV] [-v VALUE | --clip | --stdin]
+keyvaulter rotate [VAULT]  -n NAME  [-f FOLDER] [-e ENV] [-v VALUE | --clip | --stdin]
+keyvaulter list   [VAULT] [-f FOLDER] [-e ENV]
+keyvaulter remove [VAULT]  -n NAME  [-f FOLDER] [-e ENV] [--confirm NAME]
+keyvaulter copy   [VAULT] NAME [-f FOLDER] [-e ENV] [--clear SECONDS]
 keyvaulter --version | --help
 ```
+
+`VAULT` is a vault's flag from your config, such as `-i` or `--infisical`. Leave it out to use the default
+vault. When several are configured, the output and the `remove` prompt say which one was used.
 
 **add** creates a secret and refuses if the name already exists anywhere in that environment: the
 duplicate check lists the whole environment in one recursive call, so it also catches a name at the
@@ -131,22 +149,22 @@ root, in a folder that is not in your config, or in a subfolder. Without `-n` it
 prints that name, so you can capture a value now and name it later.
 
 ```powershell
-keyvaulter add -i -n MY_API_KEY
-keyvaulter add -i -n MY_API_KEY -f folder-two -e dev
-keyvaulter add -i                      # stored as PENDING_20261219_143005
+keyvaulter add -n MY_API_KEY
+keyvaulter add -n MY_API_KEY -f folder-two -e dev
+keyvaulter add                         # stored as PENDING_20261219_143005
 ```
 
 **rotate** updates an existing secret and refuses if it is absent. It finds the folder itself; if you
 pass `-f` and the secret lives elsewhere, it refuses.
 
 ```powershell
-keyvaulter rotate -i -n MY_API_KEY
+keyvaulter rotate -n MY_API_KEY
 ```
 
 **list** prints names only, grouped by folder. It never prints values.
 
 ```powershell
-keyvaulter list -i -e dev
+keyvaulter list -e dev
 ```
 
 ```text
@@ -160,18 +178,18 @@ keyvaulter list -i -e dev
 `--confirm NAME` (it must match `-n` exactly).
 
 ```powershell
-keyvaulter remove -i -n MY_API_KEY
-keyvaulter remove -i -n MY_API_KEY --confirm MY_API_KEY
+keyvaulter remove -n MY_API_KEY
+keyvaulter remove -n MY_API_KEY --confirm MY_API_KEY
 ```
 
-**copy** puts a secret on the clipboard and clears it again. Note the form: the name goes
-right after `-i` (there is no `-n`). Like rotate it finds the folder itself and refuses if the name
+**copy** puts a secret on the clipboard and clears it again. The name needs no `-n`, though that works
+too. Like rotate it finds the folder itself and refuses if the name
 is absent or lives in several folders. `--clear SECONDS` (a whole number, 1 to 3600) changes the
 default of 30 seconds.
 
 ```powershell
-keyvaulter copy -i MY_API_KEY
-keyvaulter copy -i MY_API_KEY -f folder-two -e dev --clear 45
+keyvaulter copy MY_API_KEY
+keyvaulter copy MY_API_KEY -f folder-two -e dev --clear 45
 ```
 
 It prints one line and never the value:
