@@ -60,6 +60,16 @@ public class ClipboardHolderTests
             return true;
         }
 
+        /// <summary>Whether a new connection works after the first one is lost.</summary>
+        public bool Reconnects { get; set; }
+
+        public bool ClearIfHolding(byte[] utf8)
+        {
+            if (!Reconnects) return false;
+            if (Current == Encoding.UTF8.GetString(utf8)) Current = null;
+            return true;
+        }
+
         public void Dispose() => Disposed = true;
     }
 
@@ -165,6 +175,18 @@ public class ClipboardHolderTests
         Assert.Equal(0, Run(new Pipe(false, Encoded, "after 60")));
         Assert.InRange((_clip.Served - _armedAt).TotalSeconds, 59, 61);
         Assert.Equal("set\narmed\n", _out.ToString());
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 4)]
+    public void Clears_over_a_new_connection_when_the_display_connection_is_lost(bool reconnects, int expected)
+    {
+        _clip.Reconnects = reconnects;
+        _clip.ReleaseFail = new InvalidOperationException("lost");
+        _clip.OnServe = _ => { if (_out.ToString().Contains("armed")) throw new InvalidOperationException("lost"); };
+        Assert.Equal(expected, Run(new Pipe(true, Encoded, "after 30")));
+        Assert.Equal(reconnects ? null : Fake, _clip.Current);
     }
 
     [Fact]

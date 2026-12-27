@@ -56,7 +56,7 @@ public issue for a vulnerability.
   and the helper is killed if the user signs out (on Linux it clears first, if it is asked to stop). The
   Windows helper's command line carries numbers only; the Linux helper's carries nothing.
 - On Linux the helper holds the value in memory until the clear, and GNOME Shell keeps a copy too. If the
-  helper is killed with `SIGKILL`, that copy stays on the clipboard. Any program that can reach the X
+  helper is killed with `SIGKILL`, or Xwayland crashes and the helper cannot reconnect, that copy stays on the clipboard. Any program that can reach the X
   display can read the clipboard meanwhile.
 - On Windows, `copy` reads the clipboard sequence number after it closes the clipboard, because that is the only
   reading that includes every change we made. If another program writes to the clipboard in the instant

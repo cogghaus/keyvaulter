@@ -14,6 +14,12 @@ internal interface IClipboardOwnership : IDisposable
 
     /// <summary>Empty the clipboard, only if it is still ours. True when none of our content is left on it.</summary>
     bool Release();
+
+    /// <summary>
+    /// For when the connection behind this ownership is lost: over a new one, empty the clipboard if it still holds
+    /// this text. True when it no longer does.
+    /// </summary>
+    bool ClearIfHolding(byte[] utf8);
 }
 
 /// <summary>
@@ -74,7 +80,7 @@ internal static class ClipboardHolder
             }
             catch
             {
-                Reply(output, TryRelease(clipboard) ? FailedClean : Failed);
+                Reply(output, TryClear(clipboard, value) ? FailedClean : Failed);
                 return App.BackendError;
             }
             Reply(output, Set);
@@ -92,7 +98,7 @@ internal static class ClipboardHolder
             if (!next.IsCompletedSuccessfully || !TryParseAfter(next.Result, out var seconds))
             {
                 // "clear", end of input (the command died), a bad line, no line in time, or a stop signal.
-                var cleared = TryRelease(clipboard);
+                var cleared = TryClear(clipboard, value);
                 Reply(output, cleared ? Cleared : Failed);
                 return cleared ? App.Ok : App.BackendError;
             }
@@ -105,7 +111,7 @@ internal static class ClipboardHolder
             {
                 if (next.IsCompletedSuccessfully && next.Result == Clear)
                 {
-                    var cleared = TryRelease(clipboard);
+                    var cleared = TryClear(clipboard, value);
                     Reply(output, cleared ? Cleared : Failed);
                     return cleared ? App.Ok : App.BackendError;
                 }
@@ -113,12 +119,12 @@ internal static class ClipboardHolder
                 if (left <= TimeSpan.Zero) break;
                 if (!clipboard.Serve(left < Slice ? left : Slice)) return App.Ok; // something else was copied: leave it alone
             }
-            return TryRelease(clipboard) ? App.Ok : App.BackendError;
+            return TryClear(clipboard, value) ? App.Ok : App.BackendError;
         }
         catch
         {
-            if (clipboard != null) TryRelease(clipboard);
-            return App.BackendError; // silent: nobody is listening
+            // The display connection was lost, for example because Xwayland restarted. Silent: nobody is listening.
+            return clipboard != null && value != null && TryClear(clipboard, value) ? App.Ok : App.BackendError;
         }
         finally
         {
@@ -169,9 +175,11 @@ internal static class ClipboardHolder
             && seconds is >= 1 and <= ArgParser.MaxClearSeconds;
     }
 
-    private static bool TryRelease(IClipboardOwnership clipboard)
+    private static bool TryClear(IClipboardOwnership clipboard, byte[] value)
     {
-        try { return clipboard.Release(); }
+        try { if (clipboard.Release()) return true; }
+        catch { } // the connection may be gone, while the desktop still has its own copy of the text
+        try { return clipboard.ClearIfHolding(value); }
         catch { return false; }
     }
 

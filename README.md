@@ -206,7 +206,8 @@ Limits, stated plainly:
 - The value sits briefly in this process's memory (and in the clipboard memory Windows owns) while
   it is handled.
 - On Linux the helper holds the value in memory until the clear, and GNOME keeps its own copy until then.
-  If the helper is killed outright (`kill -9`), GNOME keeps the value on the clipboard.
+  If the helper is killed outright (`kill -9`), GNOME keeps the value on the clipboard. If Xwayland
+  crashes, the helper reconnects and clears at once; if it cannot reconnect, the value stays too.
 - If the machine sleeps during the delay, the clear runs late, after it wakes.
 - The helper is killed if you sign out before it fires, so on Windows the clipboard is not cleared by it
   then.

@@ -23,6 +23,9 @@ internal sealed class X11Clipboard : IClipboardOwnership
     /// <summary>Above this a transfer needs X11's chunked protocol, which is not worth having for secrets.</summary>
     private const int MaxBytes = 200_000;
 
+    /// <summary>Shorter than the wait in HolderSecretClipboard, so the helper can still say why.</summary>
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
+
     private const byte PropertyNotify = 28, SelectionClear = 29, SelectionRequest = 30, SelectionNotify = 31;
     private const uint AtomAtom = 4, AtomInteger = 19;
     private const uint None = 0, CurrentTime = 0;
@@ -39,9 +42,12 @@ internal sealed class X11Clipboard : IClipboardOwnership
     {
         try
         {
-            _c = xcb_connect(null, out _);
+            // libxcb has no timeout of its own, and an Xwayland that never finishes starting would block for good.
+            var connect = Task.Run(() => xcb_connect(null, out _));
+            if (!connect.Wait(ConnectTimeout)) throw new ClipboardUnavailableException("the X11 display did not answer");
+            _c = connect.Result;
         }
-        catch (DllNotFoundException)
+        catch (AggregateException ex) when (ex.InnerException is DllNotFoundException)
         {
             throw new ClipboardUnavailableException("libxcb is not installed");
         }
@@ -101,7 +107,9 @@ internal sealed class X11Clipboard : IClipboardOwnership
             x.Release();
             if (wayland && !x._textServed) continue;
             Thread.Sleep(50 * attempt);
-            if (x.Read() == null) return true;
+            // An owner that does not answer, or answers with something huge, means it is not empty.
+            try { if (x.Read() == null) return true; }
+            catch (ClipboardUnavailableException) { }
         }
         return false;
     }
@@ -141,6 +149,22 @@ internal sealed class X11Clipboard : IClipboardOwnership
         var gone = Owner() != _window; // the round trip also makes sure the request was processed
         _ours = false;
         return gone;
+    }
+
+    public bool ClearIfHolding(byte[] utf8)
+    {
+        // The desktop starts Xwayland again when a program connects; give it a few tries.
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            Thread.Sleep(300);
+            try
+            {
+                var text = ReadText();
+                return text == null || !Encoding.UTF8.GetBytes(text).AsSpan().SequenceEqual(utf8) || Clear();
+            }
+            catch (Exception ex) when (ex is ClipboardUnavailableException or InvalidOperationException) { }
+        }
+        return false;
     }
 
     private void Handle(byte[] e)
