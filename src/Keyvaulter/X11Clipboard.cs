@@ -27,8 +27,10 @@ internal sealed class X11Clipboard : IClipboardOwnership
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
 
     private const byte PropertyNotify = 28, SelectionClear = 29, SelectionRequest = 30, SelectionNotify = 31;
-    private const uint AtomAtom = 4, AtomInteger = 19;
+    private const uint AtomAtom = 4, AtomInteger = 19, AtomString = 31;
     private const uint None = 0, CurrentTime = 0;
+
+    private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
 
     private readonly IntPtr _c;
     private readonly uint _clientMask, _desktopWindow;
@@ -243,12 +245,21 @@ internal sealed class X11Clipboard : IClipboardOwnership
             Thread.Sleep(20);
         }
 
+        // Most programs offer UTF8_STRING; some offer only one of the others.
+        foreach (var target in new[] { _utf8String, _utf8Mime, _textMime, AtomString })
+            if (ReadAs(target) is { } text) return text;
+        return null;
+    }
+
+    /// <summary>The clipboard in one format, or null when its owner does not offer that.</summary>
+    private string? ReadAs(uint target)
+    {
         xcb_delete_property(_c, _window, _property);
-        xcb_convert_selection(_c, _window, _clipboard, _utf8String, _property, CurrentTime);
+        xcb_convert_selection(_c, _window, _clipboard, target, _property, CurrentTime);
         xcb_flush(_c);
         var answer = WaitFor(e => (e[0] & 0x7f) == SelectionNotify && U32(e, 12) == _clipboard, TimeSpan.FromSeconds(3));
         if (answer == null) throw new ClipboardUnavailableException("the program that owns the clipboard did not answer");
-        if (U32(answer, 20) == None) return null; // no text
+        if (U32(answer, 20) == None) return null;
 
         var reply = xcb_get_property_reply(_c, xcb_get_property(_c, 1, _window, _property, 0, 0, int.MaxValue / 4), IntPtr.Zero);
         if (reply == IntPtr.Zero) return null;
@@ -258,9 +269,9 @@ internal sealed class X11Clipboard : IClipboardOwnership
                 throw new ClipboardUnavailableException("its content is too large for a secret");
             var bytes = new byte[Marshal.ReadInt32(reply, 16) * (Marshal.ReadByte(reply, 1) / 8)];
             Marshal.Copy(reply + 32, bytes, 0, bytes.Length);
-            var text = Encoding.UTF8.GetString(bytes);
-            Array.Clear(bytes);
-            return text;
+            try { return StrictUtf8.GetString(bytes); }
+            catch (DecoderFallbackException) { return Encoding.Latin1.GetString(bytes); } // STRING is Latin-1
+            finally { Array.Clear(bytes); }
         }
         finally
         {
