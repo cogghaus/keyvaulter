@@ -39,4 +39,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb xauth xclip
           xvfb-run -a scripts/smoke-linux-clipboard.sh out/keyvaulter
       - name: Check the shell scripts
-        run: shellcheck install.sh scripts/*.sh
+        run: shellcheck install.sh scripts/*.sh .githooks/pre-push
+      - name: Test the version bump and the pre-push hook
+        run: node --test scripts/bump-version.test.mjs

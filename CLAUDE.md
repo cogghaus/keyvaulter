@@ -56,4 +56,5 @@ xvfb-run -a scripts/smoke-linux-clipboard.sh <folder>/keyvaulter   # Linux clipb
 - Linux clipboard: GNOME restores its own copy of the text when the owner exits, so clearing means giving the
   selection up explicitly (`X11Clipboard.Release`), never just ending the helper. GNOME offers no Wayland
   clipboard access to a program without a focused window, hence X11.
-- `core.hooksPath` must stay `.githooks` (the template hook chains to the global gitleaks hook).
+- `core.hooksPath` must stay `.githooks` (the template hook chains to the global gitleaks hook). Where
+  that hook is missing it runs `gitleaks` itself, and blocks the push if gitleaks is not installed.

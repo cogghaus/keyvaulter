@@ -1,11 +1,11 @@
-// Tests for bump-version.mjs. Run: node --test scripts/
+// Tests for bump-version.mjs and the pre-push hook. Run: node --test scripts/bump-version.test.mjs
 // Every test builds throwaway git repos under os.tmpdir() (honours TEMP/TMPDIR) and removes them.
 // Git is isolated from the machine config (no global hooksPath, no autocrlf surprises).
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, copyFileSync, existsSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, copyFileSync, existsSync, chmodSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,8 +30,8 @@ const gitEnv = () => ({
   GIT_CONFIG_NOSYSTEM: '1',
 });
 
-function run(cmd, args, cwd) {
-  return spawnSync(cmd, args, { cwd, encoding: 'utf8', env: gitEnv() });
+function run(cmd, args, cwd, env = {}) {
+  return spawnSync(cmd, args, { cwd, encoding: 'utf8', env: { ...gitEnv(), ...env } });
 }
 function git(cwd, ...args) {
   const r = run('git', args, cwd);
@@ -342,13 +342,108 @@ test('template pre-push hook: amends then ABORTS the push; the retry pushes the 
   commitChange(dir);
   const remoteBefore = git(bare, 'rev-parse', 'main');
 
-  const first = run('git', ['push', 'origin', 'main'], dir);
+  const env = hookEnv(fakeGitleaks(0).bin);
+  const first = run('git', ['push', 'origin', 'main'], dir, env);
   assert.notEqual(first.status, 0, 'first push must be aborted after the amend');
   assert.equal(git(bare, 'rev-parse', 'main'), remoteBefore, 'remote must be unchanged');
   assert.equal(pkgVersion(dir), '1.0.1');
 
-  const second = run('git', ['push', 'origin', 'main'], dir);
+  const second = run('git', ['push', 'origin', 'main'], dir, env);
   assert.equal(second.status, 0, second.stdout + second.stderr);
   assert.equal(git(bare, 'rev-parse', 'main'), git(dir, 'rev-parse', 'HEAD'));
   assert.equal(JSON.parse(git(bare, 'show', 'main:package.json')).version, '1.0.1');
+});
+
+// --- pre-push hook: the secret scan ---------------------------------------------------------
+// HOME is an empty folder, so the machine's own shared hook is never found, and PATH holds only
+// git, node, the basic tools and (when given) a stand-in gitleaks.
+const NO_SH = process.platform === 'win32' && 'needs symlinks and a POSIX PATH';
+
+function hookEnv(...extraPath) {
+  const tools = join(sandbox, 'tools');
+  if (!existsSync(tools)) {
+    mkdirSync(tools);
+    for (const t of ['git', 'sh', 'cat', 'awk', 'grep']) {
+      const found = run('sh', ['-c', `command -v ${t}`], sandbox).stdout.trim();
+      symlinkSync(found, join(tools, t));
+    }
+    symlinkSync(process.execPath, join(tools, 'node'));
+    mkdirSync(join(sandbox, 'home'));
+  }
+  return { PATH: [...extraPath, tools].join(':'), HOME: join(sandbox, 'home') };
+}
+function fakeGitleaks(exitCode) {
+  const bin = join(sandbox, `gitleaks${counter++}`);
+  const log = join(bin, 'calls');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'gitleaks'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexit ${exitCode}\n`);
+  chmodSync(join(bin, 'gitleaks'), 0o755);
+  return { bin, calls: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []) };
+}
+function repoWithHook() {
+  const { dir, bare } = newRepoWithRemote({ 'a.txt': 'a' });
+  mkdirSync(join(dir, '.githooks'));
+  copyFileSync(TEMPLATE_HOOK, join(dir, '.githooks', 'pre-push'));
+  chmodSync(join(dir, '.githooks', 'pre-push'), 0o755);
+  git(dir, 'config', 'core.hooksPath', '.githooks');
+  git(dir, 'checkout', '-q', '-b', 'topic');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'hook');
+  return { dir, bare };
+}
+const pushed = (bare, ref) => run('git', ['rev-parse', '-q', '--verify', ref], bare).status === 0;
+
+test('hook is executable in git, or Linux skips it', () => {
+  assert.match(run('git', ['ls-files', '-s', '.githooks/pre-push'], join(HERE, '..')).stdout, /^100755 /);
+});
+
+test('hook: no shared hook and no gitleaks blocks the push and says why', { skip: NO_SH }, () => {
+  const { dir, bare } = repoWithHook();
+  const r = run('git', ['push', 'origin', 'topic'], dir, hookEnv());
+  assert.notEqual(r.status, 0, 'an unscanned push must not go out');
+  assert.match(r.stderr, /gitleaks/);
+  assert.equal(pushed(bare, 'topic'), false);
+});
+
+test('hook: no shared hook, gitleaks scans exactly the new commits', { skip: NO_SH }, () => {
+  const { dir, bare } = repoWithHook();
+  const g = fakeGitleaks(0);
+  const r = run('git', ['push', 'origin', 'topic'], dir, hookEnv(g.bin));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(pushed(bare, 'topic'), true);
+  assert.equal(g.calls().length, 1);
+  assert.match(g.calls()[0], new RegExp(`--redact.*${git(dir, 'rev-parse', 'HEAD')} --not --remotes=origin`));
+});
+
+test('hook: a finding on any pushed ref blocks the push', { skip: NO_SH }, () => {
+  const { dir, bare } = repoWithHook();
+  git(dir, 'tag', 'v9.9.9');
+  const r = run('git', ['push', 'origin', 'topic', 'v9.9.9'], dir, hookEnv(fakeGitleaks(1).bin));
+  assert.notEqual(r.status, 0);
+  assert.equal(pushed(bare, 'topic'), false);
+  assert.equal(pushed(bare, 'v9.9.9'), false);
+});
+
+test('hook: deleting a remote branch needs no scan', { skip: NO_SH }, () => {
+  const { dir, bare } = repoWithHook();
+  const g = fakeGitleaks(0);
+  assert.equal(run('git', ['push', 'origin', 'topic'], dir, hookEnv(g.bin)).status, 0);
+  const r = run('git', ['push', 'origin', ':topic'], dir, hookEnv(g.bin));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(pushed(bare, 'topic'), false);
+  assert.equal(g.calls().length, 1);
+});
+
+test('hook: the shared hook still wins, and its refusal blocks the push', { skip: NO_SH }, () => {
+  const { dir, bare } = repoWithHook();
+  const g = fakeGitleaks(0);
+  const env = hookEnv(g.bin);
+  const home = join(sandbox, `home${counter++}`);
+  mkdirSync(join(home, 'dev', '_git-hooks'), { recursive: true });
+  writeFileSync(join(home, 'dev', '_git-hooks', 'pre-push'), 'cat >&2\nexit 1\n');
+  const r = run('git', ['push', 'origin', 'topic'], dir, { ...env, HOME: home });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /refs\/heads\/topic/, 'the shared hook gets the ref lines');
+  assert.equal(pushed(bare, 'topic'), false);
+  assert.deepEqual(g.calls(), []);
 });
