@@ -246,13 +246,21 @@ internal sealed class X11Clipboard : IClipboardOwnership
         }
 
         // Most programs offer UTF8_STRING; some offer only one of the others.
+        // Ask what is offered first: some owners answer any request with whatever they hold, an image too.
+        var offered = ReadAs(_targets) is { } list ? MemoryMarshal.Cast<byte, uint>(list).ToArray() : null;
         foreach (var target in new[] { _utf8String, _utf8Mime, _textMime, AtomString })
-            if (ReadAs(target) is { } text) return text;
+        {
+            if (offered != null && !offered.Contains(target)) continue;
+            if (ReadAs(target) is not { } bytes) continue;
+            try { return StrictUtf8.GetString(bytes); }
+            catch (DecoderFallbackException) { return Encoding.Latin1.GetString(bytes); } // STRING is Latin-1
+            finally { Array.Clear(bytes); }
+        }
         return null;
     }
 
     /// <summary>The clipboard in one format, or null when its owner does not offer that.</summary>
-    private string? ReadAs(uint target)
+    private byte[]? ReadAs(uint target)
     {
         xcb_delete_property(_c, _window, _property);
         xcb_convert_selection(_c, _window, _clipboard, target, _property, CurrentTime);
@@ -269,9 +277,7 @@ internal sealed class X11Clipboard : IClipboardOwnership
                 throw new ClipboardUnavailableException("its content is too large for a secret");
             var bytes = new byte[Marshal.ReadInt32(reply, 16) * (Marshal.ReadByte(reply, 1) / 8)];
             Marshal.Copy(reply + 32, bytes, 0, bytes.Length);
-            try { return StrictUtf8.GetString(bytes); }
-            catch (DecoderFallbackException) { return Encoding.Latin1.GetString(bytes); } // STRING is Latin-1
-            finally { Array.Clear(bytes); }
+            return bytes;
         }
         finally
         {
