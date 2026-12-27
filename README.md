@@ -292,15 +292,20 @@ The version comes from the `VERSION` file at the repo root and is printed by `--
 
 ## Release
 
-Tag the commit on `main` with its version and push the tag:
+Run the **release** workflow on `main`: on GitHub, Actions > release > Run workflow, or
 
-```powershell
-git switch main; git pull
-$v = "v$((Get-Content VERSION).Trim())"
-git tag $v; git push origin $v
+```sh
+gh workflow run release.yml -R cogghaus/keyvaulter --ref main
 ```
 
-`.github/workflows/release.yml` checks that the tag matches `VERSION` and is on `main`, runs the tests,
+It releases the version in `VERSION` and creates the tag `vX.Y.Z` itself. Pushing that tag by hand works too:
+
+```sh
+git switch main && git pull
+v="v$(cat VERSION)"; git tag "$v" && git push origin "$v"
+```
+
+`.github/workflows/release.yml` checks that the tag matches `VERSION` and is on `main`, runs the tests
 on Windows and Linux, and publishes `keyvaulter.exe` and `keyvaulter-linux-x64`, each with its SHA-256. If that version is already released, bump `VERSION`
 first. The Scoop bucket picks up a new release within a day, or at once with
 `gh workflow run update -R cogghaus/scoop-bucket`.

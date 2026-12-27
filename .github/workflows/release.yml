@@ -1,12 +1,18 @@
 name: release
 
-# Push a tag like v0.1.0 (it must match the VERSION file) to build and publish that version.
+# Two ways to publish the version in the VERSION file:
+# - run this workflow by hand on main: it creates the tag (v0.1.0) together with the release
+# - push that tag yourself
 on:
+  workflow_dispatch:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
+
+# A hand run and a tag push must not publish at the same time.
+concurrency: release
 
 jobs:
   build:
@@ -22,6 +28,8 @@ jobs:
             built: keyvaulter
             asset: keyvaulter-linux-x64
     runs-on: ${{ matrix.os }}
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
     defaults:
       run:
         shell: bash
@@ -34,23 +42,32 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Check the tag
+        id: check
         run: |
-          version="$(tr -d '\r\n' < VERSION)"
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION $version"; exit 1
+          tag="v$(tr -d '\r\n' < VERSION)"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "$tag" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match VERSION ($tag)"; exit 1
+            fi
+          elif [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Run this workflow on main, not $GITHUB_REF_NAME"; exit 1
+          elif git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+            echo "::error::$tag already exists; bump VERSION first"; exit 1
           fi
           if ! git merge-base --is-ancestor HEAD origin/main; then
-            echo "::error::Tag $GITHUB_REF_NAME is not on main"; exit 1
+            echo "::error::$tag is not on main"; exit 1
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Test
         run: dotnet test tests/Keyvaulter.Tests/Keyvaulter.Tests.csproj -c Release
       - name: Publish
         env:
           BUILT: ${{ matrix.built }}
           ASSET: ${{ matrix.asset }}
+          TAG: ${{ steps.check.outputs.tag }}
         run: |
           dotnet publish src/Keyvaulter -c Release -r ${{ matrix.rid }} --self-contained false -p:PublishSingleFile=true -o out
-          [ "v$("./out/$BUILT" --version | tr -d '\r\n')" = "$GITHUB_REF_NAME" ]
+          [ "v$("./out/$BUILT" --version | tr -d '\r\n')" = "$TAG" ]
           mkdir assets
           cp "out/$BUILT" "assets/$ASSET"
           cd assets
@@ -76,9 +93,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
+          [ -n "$TAG" ]
+          # A pushed tag must still be there; a hand run creates it on the commit that was built.
+          if [ "$GITHUB_REF_TYPE" = tag ]; then from=(--verify-tag); else from=(--target "$GITHUB_SHA"); fi
           (cd assets && sha256sum --check ./*.sha256)
-          gh release create "$GITHUB_REF_NAME" \
+          gh release create "$TAG" \
             assets/keyvaulter.exe assets/keyvaulter.exe.sha256 \
             assets/keyvaulter-linux-x64 assets/keyvaulter-linux-x64.sha256 \
-            --verify-tag --generate-notes --title "keyvaulter $GITHUB_REF_NAME"
+            "${from[@]}" --generate-notes --title "keyvaulter $TAG"

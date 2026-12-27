@@ -41,7 +41,7 @@ xvfb-run -a scripts/smoke-linux-clipboard.sh <folder>/keyvaulter   # Linux clipb
 | `config.example.json` | Placeholder config; the real one is outside the repo |
 | `install.sh` | Linux install and update; depends on the release asset name `keyvaulter-linux-x64` |
 | `docs/VERSIONING.md` | How the bump hook works |
-| `.github/workflows/release.yml` | Tag `vX.Y.Z` on main: test, publish the Windows exe and the Linux binary with their SHA-256 as a GitHub release (README, "Release"). The Scoop manifest lives in the separate scoop-bucket repo |
+| `.github/workflows/release.yml` | Run by hand on main (it creates the tag), or push the tag `vX.Y.Z`: test, publish the Windows exe and the Linux binary with their SHA-256 as a GitHub release (README, "Release"). The Scoop manifest lives in the separate scoop-bucket repo |
 
 ## Known traps
 
