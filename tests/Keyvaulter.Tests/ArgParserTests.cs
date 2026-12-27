@@ -8,7 +8,7 @@ public class ArgParserTests
         var p = ArgParser.Parse(new[] { "add", "-i", "-n", "MY_KEY", "-f", "alpha", "-e", "dev", "-v", "abcdefgh" });
         Assert.Null(p.Error);
         Assert.Equal("add", p.Command);
-        Assert.True(p.Infisical);
+        Assert.Equal("-i", p.VaultFlag);
         Assert.Equal("MY_KEY", p.Name);
         Assert.Equal("alpha", p.Folder);
         Assert.Equal("dev", p.Environment);
@@ -18,11 +18,11 @@ public class ArgParserTests
     }
 
     [Fact]
-    public void Long_infisical_flag_is_accepted()
+    public void A_long_vault_flag_is_accepted()
     {
         var p = ArgParser.Parse(new[] { "list", "--infisical" });
         Assert.Null(p.Error);
-        Assert.True(p.Infisical);
+        Assert.Equal("--infisical", p.VaultFlag);
         Assert.Equal("list", p.Command);
     }
 
@@ -52,13 +52,13 @@ public class ArgParserTests
     {
         new object[] { new string[0] },
         new object[] { new[] { "bogus" } },
-        new object[] { new[] { "add" } },                                              // no target
+        new object[] { new[] { "add", "-i", "-w" } },                                  // two vault flags
         new object[] { new[] { "add", "-i", "-n" } },                                  // option missing its argument
         new object[] { new[] { "add", "-i", "-v" } },
         new object[] { new[] { "add", "-i", "--clip", "--stdin" } },                   // two value sources
         new object[] { new[] { "add", "-i", "-v", "abcdefgh", "--clip" } },
         new object[] { new[] { "add", "-i", "-v", "abcdefgh", "--stdin" } },
-        new object[] { new[] { "add", "-i", "--wat" } },                               // unknown option
+        new object[] { new[] { "add", "-WAT" } },                                      // neither an option nor a vault flag
         new object[] { new[] { "add", "-i", "-n", "A_B", "extra" } },                  // stray positional
         new object[] { new[] { "add", "-i", "--confirm", "A_B" } },                    // confirm only for remove
         new object[] { new[] { "rotate", "-i" } },                                     // rotate needs -n

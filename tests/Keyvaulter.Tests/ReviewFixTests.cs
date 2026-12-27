@@ -330,7 +330,7 @@ public class BaseUrlMustBeHttpsTests : IDisposable
     public void Https_base_url_is_accepted(string baseUrl)
     {
         var cfg = ConfigLoader.Load(ConfigWith(baseUrl));
-        Assert.Equal(baseUrl, cfg.Infisical.BaseUrl);
+        Assert.Equal(baseUrl, cfg.Vaults[0].Infisical.BaseUrl);
     }
 
     [Fact]

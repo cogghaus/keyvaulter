@@ -19,7 +19,7 @@ public class CopyTests
         var p = ArgParser.Parse(new[] { "copy", "-i", "MY_KEY", "-f", "alpha", "-e", "dev", "--clear", "45" });
         Assert.Null(p.Error);
         Assert.Equal("copy", p.Command);
-        Assert.True(p.Infisical);
+        Assert.Equal("-i", p.VaultFlag);
         Assert.Equal("MY_KEY", p.Name);
         Assert.Equal("alpha", p.Folder);
         Assert.Equal("dev", p.Environment);
@@ -41,11 +41,11 @@ public class CopyTests
     }
 
     [Fact]
-    public void Copy_long_infisical_flag_takes_the_name_too()
+    public void Copy_name_can_follow_a_long_vault_flag()
     {
         var p = ArgParser.Parse(new[] { "copy", "--infisical", "MY_KEY" });
         Assert.Null(p.Error);
-        Assert.True(p.Infisical);
+        Assert.Equal("--infisical", p.VaultFlag);
         Assert.Equal("MY_KEY", p.Name);
     }
 
@@ -55,7 +55,20 @@ public class CopyTests
         var p = ArgParser.Parse(new[] { "rotate", "-i", "-n", "MY_KEY", "-v", "abcdefgh" });
         Assert.Null(p.Error);
         Assert.Equal("MY_KEY", p.Name);
-        Assert.True(ArgParser.Parse(new[] { "list", "-i" }).Infisical);
+        Assert.Equal("-i", ArgParser.Parse(new[] { "list", "-i" }).VaultFlag);
+    }
+
+    [Theory]
+    [InlineData("copy", "MY_KEY")]
+    [InlineData("copy", "-n", "MY_KEY")]
+    [InlineData("copy", "MY_KEY", "-i")]
+    [InlineData("copy", "-i", "-n", "MY_KEY")]
+    [InlineData("copy", "--clear", "45", "MY_KEY")]
+    public void Copy_takes_the_name_anywhere_or_with_n(params string[] args)
+    {
+        var p = ArgParser.Parse(args);
+        Assert.Null(p.Error);
+        Assert.Equal("MY_KEY", p.Name);
     }
 
     [Fact]
@@ -78,16 +91,14 @@ public class CopyTests
 
     public static IEnumerable<object[]> CopyUsageErrors() => new[]
     {
-        new object[] { new[] { "copy", "-i" } },                                          // -i missing its name (end of args)
-        new object[] { new[] { "copy", "-i", "-f", "alpha" } },                           // next token is a flag
+        new object[] { new[] { "copy", "-i" } },                                          // no name
+        new object[] { new[] { "copy", "-i", "-f", "alpha" } },                           // no name
         new object[] { new[] { "copy", "-i", "--clear", "30" } },
         new object[] { new[] { "copy", "-i", "-e", "dev" } },
         new object[] { new[] { "copy", "-i", "A_KEY", "-i", "B_KEY" } },                  // a second -i must not silently win
         new object[] { new[] { "copy", "-i", "A_KEY", "--infisical", "B_KEY" } },
         new object[] { new[] { "copy", "--infisical", "A_KEY", "-i", "B_KEY" } },
-        new object[] { new[] { "copy", "-i", "-n", "MY_KEY" } },                          // -n is not valid for copy
-        new object[] { new[] { "copy", "-i", "MY_KEY", "-n", "MY_KEY" } },
-        new object[] { new[] { "copy", "MY_KEY" } },                                      // no -i
+        new object[] { new[] { "copy", "-i", "MY_KEY", "-n", "MY_KEY" } },                // the name twice
         new object[] { new[] { "copy", "-i", "MY_KEY", "extra" } },                       // stray positional
         new object[] { new[] { "copy", "-i", "MY_KEY", "--clear" } },               // missing value
         new object[] { new[] { "copy", "-i", "MY_KEY", "--clear", "0" } },
@@ -100,7 +111,6 @@ public class CopyTests
         new object[] { new[] { "copy", "-i", "MY_KEY", "--clip" } },
         new object[] { new[] { "copy", "-i", "MY_KEY", "--stdin" } },
         new object[] { new[] { "copy", "-i", "MY_KEY", "--confirm", "MY_KEY" } },
-        new object[] { new[] { "copy", "-n", "MY_KEY" } },                                // no target, wrong flag
         new object[] { new[] { "add", "-i", "-n", "MY_KEY", "--clear", "30" } },          // --clear is only for copy
         new object[] { new[] { "list", "-i", "--clear", "30" } },
     };
@@ -394,7 +404,7 @@ public class CopyTests
         var h = new Harness();
         await h.Run("--help");
 
-        Assert.Contains("keyvaulter copy -i NAME [-f FOLDER] [-e ENV] [--clear SECONDS]", h.IO.Out);
+        Assert.Contains("keyvaulter copy   [VAULT] NAME [-f FOLDER] [-e ENV] [--clear SECONDS]", h.IO.Out);
         Assert.DoesNotContain("__clear-clipboard", h.IO.Out);
     }
 }

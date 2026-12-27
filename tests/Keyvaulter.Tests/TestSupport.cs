@@ -200,10 +200,10 @@ public sealed class Harness
     public List<TimeSpan> Delays { get; } = new();
     public DateTime Now { get; set; } = new(2026, 12, 19, 14, 30, 5, DateTimeKind.Local);
     public Func<KeyvaulterConfig>? ConfigLoader { get; set; }
-    public Func<KeyvaulterConfig, ISecretTarget>? TargetFactory { get; set; }
+    public Func<VaultConfig, ISecretTarget>? TargetFactory { get; set; }
     public const string Version = "1.2.3";
 
-    public static KeyvaulterConfig DefaultConfig() => new(new InfisicalConfig(
+    public static KeyvaulterConfig DefaultConfig() => KeyvaulterConfig.Single(new InfisicalConfig(
         "https://infisical.example.com",
         "00000000-0000-0000-0000-000000000000",
         "creds-placeholder.env",

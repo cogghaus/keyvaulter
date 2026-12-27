@@ -56,7 +56,7 @@ public class ConfigTests : IDisposable
     [Fact]
     public void Load_parses_every_key()
     {
-        var cfg = ConfigLoader.Load(Write("good.json", Good)).Infisical;
+        var cfg = ConfigLoader.Load(Write("good.json", Good)).Vaults[0].Infisical;
 
         Assert.Equal("https://infisical.example.com/", cfg.BaseUrl);
         Assert.Equal("11111111-2222-3333-4444-555555555555", cfg.ProjectId);
@@ -112,7 +112,7 @@ public class ConfigTests : IDisposable
     [Fact]
     public void The_committed_example_config_loads_and_holds_only_placeholders()
     {
-        var cfg = ConfigLoader.Load(Path.Combine(RepoPaths.Root(), "config.example.json")).Infisical;
+        var cfg = ConfigLoader.Load(Path.Combine(RepoPaths.Root(), "config.example.json")).Vaults[0].Infisical;
 
         Assert.Equal("00000000-0000-0000-0000-000000000000", cfg.ProjectId);
         Assert.Contains("example.com", cfg.BaseUrl);
