@@ -37,6 +37,9 @@ public issue for a vulnerability.
   copied, it is asked to stop, or the command goes away before giving a delay.
 - `install.sh` (Linux): downloads the latest release over HTTPS and checks its SHA-256. The checksum comes
   from the same release, so it catches a damaged download, not a compromised release.
+- The apt repository is signed, and apt refuses anything that is not. Adding it means trusting that key, and
+  this repository's `main` branch and releases, to install software as root. The key is used only here
+  (`docs/APT.md`).
 - The config file and the credentials file: validated; errors name the file, never its contents.
 - Infisical HTTP responses: parsed as JSON; error text never includes a response body.
 

@@ -29,6 +29,7 @@ dotnet test tests/Keyvaulter.Tests/Keyvaulter.Tests.csproj
 dotnet publish src/Keyvaulter -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o <folder>
 dotnet publish src/Keyvaulter -c Release -r linux-x64 --self-contained false -p:PublishSingleFile=true -o <folder>
 xvfb-run -a scripts/smoke-linux-clipboard.sh <folder>/keyvaulter   # Linux clipboard, needs xvfb and xclip
+scripts/test-apt.sh <folder>/keyvaulter   # apt install/upgrade/remove; root, only in a throwaway container
 ```
 
 ## Where things live
@@ -40,6 +41,7 @@ xvfb-run -a scripts/smoke-linux-clipboard.sh <folder>/keyvaulter   # Linux clipb
 | `VERSION` | Single source of the version; the csproj reads it, `--version` prints it |
 | `config.example.json` | Placeholder config; the real one is outside the repo |
 | `install.sh` | Linux install and update; depends on the release asset name `keyvaulter-linux-x64` |
+| `.github/workflows/apt.yml` | Started by the release workflow: packages the released Linux binary and publishes it as a signed apt repository on GitHub Pages (`scripts/build-deb.sh`, `scripts/build-apt-repo.sh`, `docs/APT.md`) |
 | `docs/VERSIONING.md` | How the bump hook works |
 | `.github/workflows/release.yml` | Run by hand on main (it creates the tag), or push the tag `vX.Y.Z`: test, publish the Windows exe and the Linux binary with their SHA-256 as a GitHub release (README, "Release"). The Scoop manifest lives in the separate scoop-bucket repo |
 
