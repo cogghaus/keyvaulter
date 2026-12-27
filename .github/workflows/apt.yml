@@ -1,0 +1,59 @@
+name: apt
+
+# Publish a release as an apt repository on GitHub Pages. The release workflow starts this after each
+# release; run it by hand on main to publish again. Set-up and key handling: docs/APT.md.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to publish (empty for the latest)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency: apt
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # Holds APT_SIGNING_KEY, and lets only main use it.
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the package from the released binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [ -n "$TAG" ] || TAG="$(gh release view --json tagName -q .tagName)"
+          mkdir in
+          gh release download "$TAG" --dir in --pattern 'keyvaulter-linux-x64*'
+          (cd in && sha256sum --check keyvaulter-linux-x64.sha256)
+          scripts/build-deb.sh in/keyvaulter-linux-x64 "${TAG#v}" debs
+      - name: Sign the repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "::error::APT_SIGNING_KEY is not set in the github-pages environment; see docs/APT.md"; exit 1
+          fi
+          command -v apt-ftparchive > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq apt-utils; }
+          GNUPGHOME="$(mktemp -d)"; export GNUPGHOME
+          trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
+          base64 -d <<< "$APT_SIGNING_KEY" | gpg --batch --quiet --import
+          scripts/build-apt-repo.sh debs/*.deb "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}" site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - uses: actions/deploy-pages@v5
+        id: deploy

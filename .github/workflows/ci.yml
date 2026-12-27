@@ -38,6 +38,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth xclip
           xvfb-run -a scripts/smoke-linux-clipboard.sh out/keyvaulter
+      - name: Install, upgrade and remove it with apt
+        run: docker run --rm -e THROWAWAY=1 -v "$PWD:/src:ro" -w /src ubuntu:26.04 scripts/test-apt.sh out/keyvaulter
       - name: Check the shell scripts
         run: shellcheck install.sh scripts/*.sh .githooks/pre-push
       - name: Test the version bump and the pre-push hook

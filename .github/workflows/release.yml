@@ -103,3 +103,17 @@ jobs:
             assets/keyvaulter.exe assets/keyvaulter.exe.sha256 \
             assets/keyvaulter-linux-x64 assets/keyvaulter-linux-x64.sha256 \
             "${from[@]}" --generate-notes --title "keyvaulter $TAG"
+
+  # A run of its own on main, because only main may use the apt signing key.
+  apt:
+    needs: [build, release]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start the apt workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: gh workflow run apt.yml --ref main -f "tag=$TAG"

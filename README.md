@@ -43,15 +43,29 @@ Put that folder on your user `Path`. For the `kv` shortcut, add a `kv.cmd` next 
 
 ### Linux
 
+On Ubuntu, with apt, so it updates along with everything else:
+
 ```sh
-sudo apt install dotnet-runtime-10.0
+sudo install -d -m 755 /etc/apt/keyrings
+sudo curl -fsSL -o /etc/apt/keyrings/keyvaulter.asc https://cogghaus.github.io/keyvaulter/keyvaulter.asc
+sudo curl -fsSL -o /etc/apt/sources.list.d/keyvaulter.sources https://cogghaus.github.io/keyvaulter/keyvaulter.sources
+sudo apt update
+sudo apt install keyvaulter
+```
+
+This also installs the .NET runtime and the `kv` shortcut. If you used the script below before, delete its
+copy from `~/.local/bin` (`keyvaulter` and `kv`), or it hides this one.
+
+Without apt or root, use the install script (the .NET 10 runtime has to be there already):
+
+```sh
 curl -fsSL https://raw.githubusercontent.com/cogghaus/keyvaulter/main/install.sh | bash
 ```
 
-Run the second line again to update. It downloads `keyvaulter-linux-x64` from the latest release, checks
-its SHA-256, and puts `keyvaulter` and the `kv` shortcut in `~/.local/bin` (set `KEYVAULTER_BIN` for
-another folder). It needs no root and never touches your config. On Ubuntu `~/.local/bin` joins your
-`PATH` at the next sign-in after it is created.
+Run it again to update. It downloads `keyvaulter-linux-x64` from the latest release, checks its SHA-256,
+and puts `keyvaulter` and the `kv` shortcut in `~/.local/bin` (set `KEYVAULTER_BIN` for another folder). It
+never touches your config. On Ubuntu `~/.local/bin` joins your `PATH` at the next sign-in after it is
+created.
 
 To build it instead:
 
@@ -307,7 +321,8 @@ v="v$(cat VERSION)"; git tag "$v" && git push origin "$v"
 
 `.github/workflows/release.yml` checks that the tag matches `VERSION` and is on `main`, runs the tests
 on Windows and Linux, and publishes `keyvaulter.exe` and `keyvaulter-linux-x64`, each with its SHA-256. If that version is already released, bump `VERSION`
-first. The Scoop bucket picks up a new release within a day, or at once with
+first. It then starts the **apt** workflow, which publishes the same version to the apt repository
+(`docs/APT.md`). The Scoop bucket picks up a new release within a day, or at once with
 `gh workflow run update -R cogghaus/scoop-bucket`.
 
 ## Security
