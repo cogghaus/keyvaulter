@@ -49,6 +49,21 @@ fi
 GLOBAL="G:/dev/_git-hooks/pre-push"; [ -f "$GLOBAL" ] || GLOBAL="$HOME/dev/_git-hooks/pre-push"
 if [ -f "$GLOBAL" ]; then
   printf '%s\n' "$STDIN_DATA" | sh "$GLOBAL" "$@"
+  exit 0
 fi
+
+# --- 3. no global hook on this machine: scan here, and never push unscanned ----------
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-push: BLOCKED. No shared pre-push hook and no gitleaks on this machine, so this push cannot be scanned for secrets. Install gitleaks (Ubuntu: sudo apt install gitleaks) and push again." >&2
+  exit 1
+fi
+# Everything being pushed that the remote does not have yet, per ref. A deleted ref sends nothing.
+while read -r _ LOCAL_SHA _ _; do
+  case "$LOCAL_SHA" in
+    *[!0]*) gitleaks detect --redact --no-banner --log-opts="$LOCAL_SHA --not --remotes=$1" >&2 ;;
+  esac
+done <<EOF
+$STDIN_DATA
+EOF
 
 exit 0

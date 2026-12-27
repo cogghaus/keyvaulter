@@ -41,7 +41,7 @@ xvfb-run -a scripts/smoke-linux-clipboard.sh <folder>/keyvaulter   # Linux clipb
 | `config.example.json` | Placeholder config; the real one is outside the repo |
 | `install.sh` | Linux install and update; depends on the release asset name `keyvaulter-linux-x64` |
 | `docs/VERSIONING.md` | How the bump hook works |
-| `.github/workflows/release.yml` | Tag `vX.Y.Z` on main: test, publish the Windows exe and the Linux binary with their SHA-256 as a GitHub release (README, "Release"). The Scoop manifest lives in the separate scoop-bucket repo |
+| `.github/workflows/release.yml` | Run by hand on main (it creates the tag), or push the tag `vX.Y.Z`: test, publish the Windows exe and the Linux binary with their SHA-256 as a GitHub release (README, "Release"). The Scoop manifest lives in the separate scoop-bucket repo |
 
 ## Known traps
 
@@ -56,4 +56,5 @@ xvfb-run -a scripts/smoke-linux-clipboard.sh <folder>/keyvaulter   # Linux clipb
 - Linux clipboard: GNOME restores its own copy of the text when the owner exits, so clearing means giving the
   selection up explicitly (`X11Clipboard.Release`), never just ending the helper. GNOME offers no Wayland
   clipboard access to a program without a focused window, hence X11.
-- `core.hooksPath` must stay `.githooks` (the template hook chains to the global gitleaks hook).
+- `core.hooksPath` must stay `.githooks` (the template hook chains to the global gitleaks hook). Where
+  that hook is missing it runs `gitleaks` itself, and blocks the push if gitleaks is not installed.
