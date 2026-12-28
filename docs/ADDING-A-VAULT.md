@@ -8,10 +8,13 @@ Before a large piece of work, open an issue to say which vault you are adding.
 ## Kinds in this version
 
 <!-- generated:vault-types -->
+- `hashicorp-vault`
 - `infisical`
+- `openbao`
 <!-- /generated -->
 
-`src/Keyvaulter/Vaults/Infisical/` is the example to copy.
+`src/Keyvaulter/Vaults/Infisical/` and `src/Keyvaulter/Vaults/OpenBao/` are the examples to copy. The second shows
+a vault without environments of its own.
 
 ## 1. Decide how your vault maps to kv
 
@@ -83,7 +86,8 @@ Rules that a review will hold you to:
 
 - **Never leak.** No value, credential or response body in an exception, not even as an inner exception.
 - **Verify every write.** Read the secret back and compare it before you report success.
-- **Use `VaultServices.Http`.** It has the timeout, and tests can replace it.
+- **Use `VaultServices.Http`, wrapped in `VaultHttp`.** It has the timeout, turns network and JSON errors into safe
+  messages, and tests can replace it.
 - **Avoid new packages.** A plain HTTP client is easier to review than a vendor SDK in a tool that handles
   secrets. If you need one, explain why in the pull request.
 
@@ -115,7 +119,8 @@ checks for free:
 <!-- /generated -->
 
 Tests use no real network and no real credentials. Also run your client against a real server by hand, and
-say in the pull request which version you used and what you tried.
+say in the pull request which version you used and what you tried. If the server can run as a throwaway, add a
+script like `scripts/smoke-openbao.sh`.
 
 ## 6. Document it
 

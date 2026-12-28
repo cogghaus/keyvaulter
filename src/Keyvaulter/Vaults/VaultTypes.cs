@@ -8,6 +8,8 @@ public static class VaultTypes
         new Dictionary<string, Func<VaultSection, VaultSettings>>(StringComparer.Ordinal)
         {
             ["infisical"] = InfisicalConfig.Read,
+            ["openbao"] = OpenBaoConfig.ReadOpenBao,
+            ["hashicorp-vault"] = OpenBaoConfig.ReadHashiCorp,
         };
 }
 

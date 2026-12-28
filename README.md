@@ -5,8 +5,8 @@ a ticket or a terminal log. You run it, type (or pipe) the value, and it stores 
 only the name, the length and a short fingerprint. The value is never printed, logged or put in an
 error message.
 
-Today the only kind of vault is [Infisical](https://infisical.com), and you can set up several of them. Other
-kinds plug in behind one interface: [docs/ADDING-A-VAULT.md](docs/ADDING-A-VAULT.md) shows how to add yours.
+It works with [Infisical](https://infisical.com), [OpenBao](https://openbao.org) and HashiCorp Vault, and you
+can set up several vaults. Other kinds plug in behind one interface: [docs/ADDING-A-VAULT.md](docs/ADDING-A-VAULT.md) shows how to add yours.
 
 New here? [docs/USER-GUIDE.md](docs/USER-GUIDE.md) gets you from install to your first secret. This page is
 the full reference. [skills/keyvaulter](skills/keyvaulter/SKILL.md) teaches an AI assistant to have you use
@@ -116,7 +116,7 @@ Each entry in `vaults` is one vault:
 | `name` | Picks this vault on the command line: `"name": "work"` gives `--work`. Lowercase letters, digits and dashes, and not the name of an option. |
 | `alias` | Optional short form, one lowercase letter or digit: `"alias": "w"` gives `-w`. Not `n`, `f`, `e`, `v` or `h`, which are options. |
 | `default` | Optional. `true` on the vault to use when the command names none. With one vault it is not needed. |
-| `type` | `infisical`, the only kind today |
+| `type` | `infisical`, `openbao` or `hashicorp-vault`. The keys `baseUrl`, `projectId` and `credsPath` below are for `infisical`; the [user guide](docs/USER-GUIDE.md#openbao) has the ones for the other two. |
 | `baseUrl` | Your Infisical server. Must be an `https://` URL; anything else is refused (exit 2), because the credentials are sent to it. |
 | `projectId` | The Infisical project (workspace) id |
 | `credsPath` | A `KEY=VALUE` file with `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` (a universal-auth machine identity). `%VAR%` is expanded, and on Linux a leading `~/`. On Linux, `chmod 600` this file. One pair of matching surrounding quotes around a value (`KEY="v"` or `KEY='v'`) is stripped. |

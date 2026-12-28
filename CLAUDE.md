@@ -1,6 +1,6 @@
 # keyvaulter
 
-C# / .NET 10 console tool (xUnit tests) that stores a secret in Infisical without the value ever
+C# / .NET 10 console tool (xUnit tests) that stores a secret in a vault (Infisical, OpenBao, HashiCorp Vault) without the value ever
 being printed. README.md is the user-facing spec; read it first.
 
 ## Hard rules
@@ -12,7 +12,7 @@ being printed. README.md is the user-facing spec; read it first.
    pushes. Minor and major bumps need the maintainer's approval. (`docs/VERSIONING.md`)
 4. No emdashes.
 5. The secret value never appears in stdout, stderr, a prompt or an exception message, on any
-   command path. `SecretLeakTests` and `InfisicalClientTests` enforce it; keep exception text to
+   command path. `SecretLeakTests` and `VaultContractTests` enforce it; keep exception text to
    operation, name and HTTP status.
 6. This repo is public. No homelab specifics anywhere in it or its history: no real URLs, hostnames,
    ids, folder or environment names, machine names, user names or profile paths. They live in the
@@ -29,6 +29,7 @@ dotnet test tests/Keyvaulter.Tests/Keyvaulter.Tests.csproj
 dotnet publish src/Keyvaulter -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o <folder>
 dotnet publish src/Keyvaulter -c Release -r linux-x64 --self-contained false -p:PublishSingleFile=true -o <folder>
 xvfb-run -a scripts/smoke-linux-clipboard.sh <folder>/keyvaulter   # Linux clipboard, needs xvfb and xclip
+scripts/smoke-openbao.sh <folder>/keyvaulter <bao or vault binary>   # real server, in memory, on localhost
 scripts/test-apt.sh <folder>/keyvaulter   # apt install/upgrade/remove; root, only in a throwaway container
 ```
 
@@ -58,6 +59,8 @@ scripts/test-apt.sh <folder>/keyvaulter   # apt install/upgrade/remove; root, on
   must join `VaultConfig.Reserved`.
 - `add` duplicate check = `ISecretTarget.ListAllAsync` (whole environment, one recursive call,
   `SecretRef.Folder` is "" for the root); `rotate` and `remove` still look in the configured folders.
+- OpenBao/Vault: one secret per path (`ENV/FOLDER/NAME`, field `value`), KV version 2 only. Updates send every field
+  back with `cas`; the policy in the user guide is what `scripts/smoke-openbao.sh` tests, so keep them together.
 - `--stdin` needs `IConsoleIO.IsInputRedirected`; `baseUrl` must be https; creds values lose one
   pair of matching surrounding quotes.
 - Linux clipboard: GNOME restores its own copy of the text when the owner exits, so clearing means giving the

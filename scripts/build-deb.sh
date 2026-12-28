@@ -24,7 +24,7 @@ Depends: dotnet-runtime-10.0, libxcb1, ca-certificates
 Section: utils
 Priority: optional
 Homepage: https://github.com/cogghaus/keyvaulter
-Description: store a secret in Infisical without printing it
+Description: store a secret in your vault without printing it
  A command-line tool (keyvaulter, or kv for short) that takes a secret from a
  hidden prompt, a pipe or the clipboard and stores it. It prints only the name,
  the length and a short fingerprint.

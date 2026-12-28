@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 
 namespace Keyvaulter;
@@ -9,7 +8,7 @@ namespace Keyvaulter;
 /// <remarks>Exception messages carry only operation, name and HTTP status: never a value, credential or response body.</remarks>
 public sealed class InfisicalClient : ISecretTarget
 {
-    private readonly HttpClient _http;
+    private readonly VaultHttp _http;
     private readonly InfisicalConfig _config;
     private readonly InfisicalCredentials _creds;
     private readonly string _base;
@@ -18,7 +17,7 @@ public sealed class InfisicalClient : ISecretTarget
 
     public InfisicalClient(HttpClient http, InfisicalConfig config, InfisicalCredentials credentials)
     {
-        _http = http;
+        _http = new VaultHttp(http, "Infisical");
         _config = config;
         _creds = credentials;
         _base = config.BaseUrl.TrimEnd('/');
@@ -35,7 +34,7 @@ public sealed class InfisicalClient : ISecretTarget
             if (!res.IsSuccessStatusCode)
                 throw new SecretBackendException($"Secret list failed for /{folder} ({environment}): HTTP {(int)res.StatusCode}");
 
-            using var doc = await ParseAsync(res, ct);
+            using var doc = await _http.ParseAsync(res, ct);
             if (doc.RootElement.TryGetProperty("secrets", out var arr) && arr.ValueKind == JsonValueKind.Array)
                 foreach (var s in arr.EnumerateArray())
                     if (s.TryGetProperty("secretKey", out var k) && k.GetString() is { } key)
@@ -53,7 +52,7 @@ public sealed class InfisicalClient : ISecretTarget
             throw new SecretBackendException($"Secret list failed for the whole environment ({environment}): HTTP {(int)res.StatusCode}");
 
         var refs = new List<SecretRef>();
-        using var doc = await ParseAsync(res, ct);
+        using var doc = await _http.ParseAsync(res, ct);
         if (doc.RootElement.TryGetProperty("secrets", out var arr) && arr.ValueKind == JsonValueKind.Array)
             foreach (var s in arr.EnumerateArray())
                 if (s.TryGetProperty("secretKey", out var k) && k.GetString() is { } key)
@@ -76,7 +75,7 @@ public sealed class InfisicalClient : ISecretTarget
         if (!res.IsSuccessStatusCode)
             throw new SecretBackendException($"Secret GET failed for {name}: HTTP {(int)res.StatusCode}");
 
-        using var doc = await ParseAsync(res, ct);
+        using var doc = await _http.ParseAsync(res, ct);
         if (doc.RootElement.TryGetProperty("secret", out var s)
             && s.TryGetProperty("secretValue", out var v)
             && v.ValueKind == JsonValueKind.String
@@ -118,7 +117,7 @@ public sealed class InfisicalClient : ISecretTarget
         {
             if (!check.IsSuccessStatusCode)
                 throw new SecretBackendException($"Wrote {name} but readback FAILED: HTTP {(int)check.StatusCode}. Verify manually before trusting the write.");
-            using var doc = await ParseAsync(check, ct);
+            using var doc = await _http.ParseAsync(check, ct);
             back = doc.RootElement.TryGetProperty("secret", out var s) && s.TryGetProperty("secretValue", out var v)
                 ? v.GetString()
                 : null;
@@ -143,8 +142,8 @@ public sealed class InfisicalClient : ISecretTarget
         var token = await GetTokenAsync(ct);
         using var req = new HttpRequestMessage(method, url);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        if (body != null) req.Content = Json(body);
-        return await GuardAsync(() => _http.SendAsync(req, ct), ct);
+        if (body != null) req.Content = VaultHttp.Json(body);
+        return await _http.SendAsync(req, ct);
     }
 
     private async Task<string> GetTokenAsync(CancellationToken ct)
@@ -152,48 +151,17 @@ public sealed class InfisicalClient : ISecretTarget
         if (_token != null && DateTime.UtcNow < _tokenExpiry - TimeSpan.FromMinutes(1)) return _token;
 
         var body = new Dictionary<string, string> { ["clientId"] = _creds.ClientId, ["clientSecret"] = _creds.ClientSecret };
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"{_base}/api/v1/auth/universal-auth/login") { Content = Json(body) };
-        using var res = await GuardAsync(() => _http.SendAsync(req, ct), ct);
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{_base}/api/v1/auth/universal-auth/login") { Content = VaultHttp.Json(body) };
+        using var res = await _http.SendAsync(req, ct);
         if (!res.IsSuccessStatusCode)
             throw new SecretBackendException($"Universal Auth login failed: HTTP {(int)res.StatusCode}. Check the credentials file and the base URL.");
 
-        using var doc = await ParseAsync(res, ct);
+        using var doc = await _http.ParseAsync(res, ct);
         _token = doc.RootElement.TryGetProperty("accessToken", out var t) ? t.GetString() : null;
         if (string.IsNullOrEmpty(_token))
             throw new SecretBackendException("Universal Auth login returned no access token.");
         var secs = doc.RootElement.TryGetProperty("expiresIn", out var e) && e.TryGetInt32(out var n) ? n : 3600;
         _tokenExpiry = DateTime.UtcNow.AddSeconds(secs);
         return _token;
-    }
-
-    private static StringContent Json(object body) =>
-        new(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
-
-    private static async Task<JsonDocument> ParseAsync(HttpResponseMessage res, CancellationToken ct)
-    {
-        try
-        {
-            return await JsonDocument.ParseAsync(await res.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
-        }
-        catch (JsonException)
-        {
-            throw new SecretBackendException("Infisical returned a response that is not valid JSON.");
-        }
-    }
-
-    private static async Task<HttpResponseMessage> GuardAsync(Func<Task<HttpResponseMessage>> send, CancellationToken ct)
-    {
-        try
-        {
-            return await send();
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new SecretBackendException($"Network error contacting Infisical ({ex.InnerException?.GetType().Name ?? ex.GetType().Name}).");
-        }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
-        {
-            throw new SecretBackendException("Request to Infisical timed out.");
-        }
     }
 }
