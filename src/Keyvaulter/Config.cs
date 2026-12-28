@@ -3,17 +3,8 @@ using System.Text.RegularExpressions;
 
 namespace Keyvaulter;
 
-public sealed record InfisicalConfig(
-    string BaseUrl,
-    string ProjectId,
-    string CredsPath,
-    IReadOnlyList<string> Folders,
-    string DefaultFolder,
-    string DefaultEnvironment,
-    IReadOnlyList<string> Environments);
-
 /// <summary>One vault block of the config: how it is picked on the command line, and its settings.</summary>
-public sealed partial record VaultConfig(string Name, string? Alias, bool IsDefault, InfisicalConfig Infisical)
+public sealed partial record VaultConfig(string Name, string? Alias, bool IsDefault, VaultScope Scope, VaultSettings Settings)
 {
     [GeneratedRegex("^[a-z][a-z0-9-]*\\z")]
     private static partial Regex NamePattern();
@@ -37,8 +28,8 @@ public sealed partial record VaultConfig(string Name, string? Alias, bool IsDefa
 public sealed record KeyvaulterConfig(IReadOnlyList<VaultConfig> Vaults)
 {
     /// <summary>The old config form: one "infisical" object, picked with -i / --infisical or with nothing.</summary>
-    public static KeyvaulterConfig Single(InfisicalConfig infisical) =>
-        new(new[] { new VaultConfig("infisical", "i", true, infisical) });
+    public static KeyvaulterConfig Single(VaultScope scope, InfisicalConfig infisical) =>
+        new(new[] { new VaultConfig("infisical", "i", true, scope, infisical) });
 
     /// <summary>The vault for a flag, or the default one. Throws ConfigException, which never repeats the flag.</summary>
     public VaultConfig Pick(string? flag)
@@ -52,8 +43,6 @@ public sealed record KeyvaulterConfig(IReadOnlyList<VaultConfig> Vaults)
             ?? throw new ConfigException($"no vault in the config is the default, so pass one: {known}.");
     }
 }
-
-public sealed record InfisicalCredentials(string ClientId, string ClientSecret);
 
 /// <summary>Config or credentials file missing or malformed. The message never contains a credential value.</summary>
 public sealed class ConfigException : Exception
@@ -106,7 +95,8 @@ public static class ConfigLoader
     }
 
     /// <summary>Read and validate a config file. Throws ConfigException.</summary>
-    public static KeyvaulterConfig Load(string path)
+    /// <param name="types">The supported kinds of vault; <see cref="VaultTypes.All"/> unless a test passes its own.</param>
+    public static KeyvaulterConfig Load(string path, IReadOnlyDictionary<string, Func<VaultSection, VaultSettings>>? types = null)
     {
         string text;
         try
@@ -142,16 +132,17 @@ public static class ConfigLoader
             {
                 if (!hasOld || old.ValueKind != JsonValueKind.Object)
                     throw new ConfigException("Config is missing the \"vaults\" list.");
-                return KeyvaulterConfig.Single(Infisical(old, "infisical"));
+                var section = new VaultSection(old, "infisical");
+                return KeyvaulterConfig.Single(section.Scope(), InfisicalConfig.Read(section));
             }
             if (hasOld) throw new ConfigException("Config has both \"vaults\" and the older \"infisical\"; keep only \"vaults\".");
             if (vaults.ValueKind != JsonValueKind.Array || vaults.GetArrayLength() == 0)
                 throw new ConfigException("Config key vaults must be a list with at least one vault.");
-            return new KeyvaulterConfig(Vaults(vaults));
+            return new KeyvaulterConfig(Vaults(vaults, types ?? VaultTypes.All));
         }
     }
 
-    private static List<VaultConfig> Vaults(JsonElement array)
+    private static List<VaultConfig> Vaults(JsonElement array, IReadOnlyDictionary<string, Func<VaultSection, VaultSettings>> types)
     {
         var list = new List<VaultConfig>();
         foreach (var v in array.EnumerateArray())
@@ -159,75 +150,36 @@ public static class ConfigLoader
             var at = $"vaults[{list.Count}]";
             if (v.ValueKind != JsonValueKind.Object) throw new ConfigException($"{at} is not an object.");
 
-            var name = Str(v, at, "name");
+            var name = new VaultSection(v, at).Str("name");
             if (!VaultConfig.IsValidName(name))
                 throw new ConfigException($"{at}.name must be lowercase letters, digits and dashes, and not the name of an option such as clip.");
-            at = $"vault {name}: ";
+            var section = new VaultSection(v, $"vault {name}");
 
             string? alias = null;
             if (v.TryGetProperty("alias", out var a))
             {
                 alias = a.ValueKind == JsonValueKind.String ? a.GetString()! : "";
                 if (!VaultConfig.IsValidAlias(alias))
-                    throw new ConfigException($"{at}alias must be one lowercase letter or digit, and not n, f, e, v or h.");
+                    throw section.Error("alias must be one lowercase letter or digit, and not n, f, e, v or h.");
             }
 
             var isDefault = false;
             if (v.TryGetProperty("default", out var d))
             {
-                if (d.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw new ConfigException($"{at}default must be true or false.");
+                if (d.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw section.Error("default must be true or false.");
                 isDefault = d.GetBoolean();
             }
 
-            if (Str(v, $"vault {name}", "type") != "infisical")
-                throw new ConfigException($"{at}type must be \"infisical\", the only kind supported today.");
-            if (list.Any(o => o.Name == name)) throw new ConfigException($"{at}the name is used twice.");
-            if (alias != null && list.Any(o => o.Alias == alias)) throw new ConfigException($"{at}the alias is used twice.");
-            if (isDefault && list.Any(o => o.IsDefault)) throw new ConfigException($"{at}only one vault can be the default.");
+            if (!types.TryGetValue(section.Str("type"), out var read))
+                throw section.Error($"type is not a kind of vault this version supports (supported: {string.Join(", ", types.Keys)}).");
+            if (list.Any(o => o.Name == name)) throw section.Error("the name is used twice.");
+            if (alias != null && list.Any(o => o.Alias == alias)) throw section.Error("the alias is used twice.");
+            if (isDefault && list.Any(o => o.IsDefault)) throw section.Error("only one vault can be the default.");
 
-            list.Add(new VaultConfig(name, alias, isDefault, Infisical(v, $"vault {name}")));
+            var settings = read(section);
+            list.Add(new VaultConfig(name, alias, isDefault, section.Scope(), settings));
         }
         return list;
-    }
-
-    private static InfisicalConfig Infisical(JsonElement o, string where)
-    {
-        var cfg = new InfisicalConfig(
-            Str(o, where, "baseUrl"),
-            Str(o, where, "projectId"),
-            Str(o, where, "credsPath"),
-            List(o, where, "folders"),
-            Str(o, where, "defaultFolder"),
-            Str(o, where, "defaultEnvironment"),
-            List(o, where, "environments"));
-
-        if (!Uri.TryCreate(cfg.BaseUrl, UriKind.Absolute, out var url) ||
-            url.Scheme != Uri.UriSchemeHttps || string.IsNullOrEmpty(url.Host))
-            throw new ConfigException($"{where}: baseUrl must be an https:// URL (credentials are sent to it).");
-        if (!cfg.Folders.Contains(cfg.DefaultFolder))
-            throw new ConfigException($"{where}: defaultFolder must be one of folders.");
-        if (!cfg.Environments.Contains(cfg.DefaultEnvironment))
-            throw new ConfigException($"{where}: defaultEnvironment must be one of environments.");
-        return cfg;
-    }
-
-    private static string Str(JsonElement o, string where, string key)
-    {
-        if (o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String &&
-            !string.IsNullOrWhiteSpace(v.GetString()))
-            return v.GetString()!;
-        throw new ConfigException($"{where}: {key} is missing or not a non-empty string.");
-    }
-
-    private static IReadOnlyList<string> List(JsonElement o, string where, string key)
-    {
-        if (o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Array)
-        {
-            var items = v.EnumerateArray().ToList();
-            if (items.Count > 0 && items.All(e => e.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(e.GetString())))
-                return items.Select(e => e.GetString()!).ToList();
-        }
-        throw new ConfigException($"{where}: {key} is missing or not a non-empty list of strings.");
     }
 }
 
@@ -236,8 +188,8 @@ public static partial class CredsFile
     [GeneratedRegex(@"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")]
     private static partial Regex Line();
 
-    /// <summary>Parse KEY=VALUE text with INFISICAL_CLIENT_ID and INFISICAL_CLIENT_SECRET. Throws ConfigException.</summary>
-    public static InfisicalCredentials Parse(string text)
+    /// <summary>The named values from KEY=VALUE text. Throws ConfigException if one is missing or empty.</summary>
+    public static IReadOnlyDictionary<string, string> Parse(string text, params string[] keys)
     {
         var map = new Dictionary<string, string>();
         foreach (var raw in text.Split('\n'))
@@ -245,18 +197,16 @@ public static partial class CredsFile
             var m = Line().Match(raw.TrimEnd('\r'));
             if (m.Success) map[m.Groups[1].Value] = Unquote(m.Groups[2].Value.Trim());
         }
-        map.TryGetValue("INFISICAL_CLIENT_ID", out var id);
-        map.TryGetValue("INFISICAL_CLIENT_SECRET", out var secret);
-        if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(secret))
-            throw new ConfigException("Credentials file must contain INFISICAL_CLIENT_ID and INFISICAL_CLIENT_SECRET.");
-        return new InfisicalCredentials(id, secret);
+        if (keys.Any(k => string.IsNullOrEmpty(map.GetValueOrDefault(k))))
+            throw new ConfigException($"Credentials file must contain {string.Join(" and ", keys)}.");
+        return keys.ToDictionary(k => k, k => map[k]);
     }
 
     /// <summary>Strip ONE pair of matching surrounding quotes (KEY="v" or KEY='v').</summary>
     private static string Unquote(string v) =>
         v.Length >= 2 && (v[0] == '"' || v[0] == '\'') && v[^1] == v[0] ? v[1..^1] : v;
 
-    public static InfisicalCredentials Load(string path)
+    public static IReadOnlyDictionary<string, string> Load(string path, params string[] keys)
     {
         string text;
         try
@@ -267,6 +217,6 @@ public static partial class CredsFile
         {
             throw new ConfigException($"Credentials file at {path} could not be read.");
         }
-        return Parse(text);
+        return Parse(text, keys);
     }
 }

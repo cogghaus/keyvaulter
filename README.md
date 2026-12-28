@@ -5,8 +5,12 @@ a ticket or a terminal log. You run it, type (or pipe) the value, and it stores 
 only the name, the length and a short fingerprint. The value is never printed, logged or put in an
 error message.
 
-Today the only kind of vault is [Infisical](https://infisical.com), and you can set up several of them. The
-backend sits behind an interface (`ISecretTarget`), so other kinds can be added later.
+Today the only kind of vault is [Infisical](https://infisical.com), and you can set up several of them. Other
+kinds plug in behind one interface: [docs/ADDING-A-VAULT.md](docs/ADDING-A-VAULT.md) shows how to add yours.
+
+New here? [docs/USER-GUIDE.md](docs/USER-GUIDE.md) gets you from install to your first secret. This page is
+the full reference. [skills/keyvaulter](skills/keyvaulter/SKILL.md) teaches an AI assistant to have you use
+`kv` instead of pasting secrets into the chat.
 
 The binary is `keyvaulter`; the install also provides a `kv` shim.
 
@@ -311,7 +315,11 @@ A command continued over several lines with `\` can still be saved.
 
 ## Build and test
 
-How the parts fit together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+How the parts fit together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Adding a kind of vault:
+[docs/ADDING-A-VAULT.md](docs/ADDING-A-VAULT.md).
+
+The marked blocks in the guides and the skill come from the code. `dotnet test` rewrites the ones that are out
+of date and fails once so that you commit them; CI fails if you did not.
 
 ```sh
 dotnet build

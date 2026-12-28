@@ -24,7 +24,7 @@ a flag it takes the default vault, or the only one. A flag that matches no vault
 
 | Interface | What it covers |
 |---|---|
-| `ISecretTarget` | The vault. `InfisicalClient` is the only one today |
+| `ISecretTarget`, `VaultSettings` | The vault: its client, and its own config keys. `VaultTypes` lists the kinds ([ADDING-A-VAULT.md](ADDING-A-VAULT.md)) |
 | `IConsoleIO` | Terminal input and output, and reading the clipboard |
 | `ISecretClipboard`, `IClipboardClearScheduler` | Putting a value on the clipboard, and clearing it later |
 

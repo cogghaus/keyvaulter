@@ -8,7 +8,7 @@ public sealed class App
     public const int Refused = 3;
     public const int BackendError = 4;
 
-    private const string HelpText = """
+    internal const string HelpText = """
         keyvaulter (alias kv): hand a secret to your secrets store without pasting it in chat.
 
         Usage:
@@ -113,14 +113,14 @@ public sealed class App
         if (p.Version) { _io.WriteOut(_version); return Ok; }
         if (p.Help) { _io.WriteOut(HelpText); return Ok; }
 
-        InfisicalConfig cfg;
+        VaultScope cfg;
         ISecretTarget target;
         try
         {
             var config = _loadConfig();
             var vault = config.Pick(p.VaultFlag);
             if (config.Vaults.Count > 1) _vaultTag = $" vault={vault.Name}";
-            cfg = vault.Infisical;
+            cfg = vault.Scope;
             target = _createTarget(vault);
         }
         catch (ConfigException ex)
@@ -172,7 +172,7 @@ public sealed class App
 
     // ---- commands ----
 
-    private async Task<int> AddAsync(ParsedArgs p, InfisicalConfig cfg, ISecretTarget target, CancellationToken ct)
+    private async Task<int> AddAsync(ParsedArgs p, VaultScope cfg, ISecretTarget target, CancellationToken ct)
     {
         var name = p.Name ?? "PENDING_" + _now().ToString("yyyyMMdd_HHmmss");
         CheckName(name);
@@ -189,7 +189,7 @@ public sealed class App
         return Ok;
     }
 
-    private async Task<int> RotateAsync(ParsedArgs p, InfisicalConfig cfg, ISecretTarget target, CancellationToken ct)
+    private async Task<int> RotateAsync(ParsedArgs p, VaultScope cfg, ISecretTarget target, CancellationToken ct)
     {
         var name = p.Name!;
         CheckName(name);
@@ -202,7 +202,7 @@ public sealed class App
         return Ok;
     }
 
-    private async Task<int> ListAsync(ParsedArgs p, InfisicalConfig cfg, ISecretTarget target, CancellationToken ct)
+    private async Task<int> ListAsync(ParsedArgs p, VaultScope cfg, ISecretTarget target, CancellationToken ct)
     {
         var (_, env) = Scope(p, cfg);
         IReadOnlyList<string> folders = p.Folder != null ? new[] { p.Folder } : cfg.Folders;
@@ -218,7 +218,7 @@ public sealed class App
         return Ok;
     }
 
-    private async Task<int> RemoveAsync(ParsedArgs p, InfisicalConfig cfg, ISecretTarget target, CancellationToken ct)
+    private async Task<int> RemoveAsync(ParsedArgs p, VaultScope cfg, ISecretTarget target, CancellationToken ct)
     {
         var name = p.Name!;
         CheckName(name);
@@ -234,7 +234,7 @@ public sealed class App
         return Ok;
     }
 
-    private async Task<int> CopyAsync(ParsedArgs p, InfisicalConfig cfg, ISecretTarget target, CancellationToken ct)
+    private async Task<int> CopyAsync(ParsedArgs p, VaultScope cfg, ISecretTarget target, CancellationToken ct)
     {
         var name = p.Name!;
         CheckName(name);
@@ -311,7 +311,7 @@ public sealed class App
             throw new RefusedException("name must be UPPER_SNAKE_CASE (A-Z, 0-9, underscore, starting with a letter).");
     }
 
-    private static (string Folder, string Env) Scope(ParsedArgs p, InfisicalConfig cfg)
+    private static (string Folder, string Env) Scope(ParsedArgs p, VaultScope cfg)
     {
         var folder = p.Folder ?? cfg.DefaultFolder;
         var env = p.Environment ?? cfg.DefaultEnvironment;
@@ -322,14 +322,14 @@ public sealed class App
         return (folder, env);
     }
 
-    private static async Task<List<SecretRef>> Find(ISecretTarget target, string env, InfisicalConfig cfg, string name, CancellationToken ct)
+    private static async Task<List<SecretRef>> Find(ISecretTarget target, string env, VaultScope cfg, string name, CancellationToken ct)
     {
         var all = await target.ListAsync(env, cfg.Folders, ct);
         return all.Where(r => r.Name == name).ToList();
     }
 
     /// <summary>Find the one folder holding NAME in env, honouring an explicit -f.</summary>
-    private static async Task<string> Locate(ISecretTarget target, InfisicalConfig cfg, string env, string name, string? wantFolder, CancellationToken ct)
+    private static async Task<string> Locate(ISecretTarget target, VaultScope cfg, string env, string name, string? wantFolder, CancellationToken ct)
     {
         var found = await Find(target, env, cfg, name, ct);
         if (found.Count == 0)

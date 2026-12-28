@@ -34,7 +34,7 @@ public class VaultConfigTests : IDisposable
         Assert.Equal(new[] { "work", "home-lab" }, cfg.Vaults.Select(v => v.Name));
         Assert.Equal(new[] { "w", null }, cfg.Vaults.Select(v => v.Alias));
         Assert.Equal(new[] { false, true }, cfg.Vaults.Select(v => v.IsDefault));
-        Assert.Equal("https://infisical.example.com", cfg.Vaults[1].Infisical.BaseUrl);
+        Assert.Equal("https://infisical.example.com", ((InfisicalConfig)cfg.Vaults[1].Settings).BaseUrl);
     }
 
     [Fact]
@@ -96,11 +96,11 @@ public class VaultSelectionTests
 
     private Harness Two(bool withDefault = true)
     {
-        var settings = Harness.DefaultConfig().Vaults[0].Infisical;
+        var (scope, settings) = (Harness.DefaultConfig().Vaults[0].Scope, Harness.DefaultConfig().Vaults[0].Settings);
         var cfg = new KeyvaulterConfig(new[]
         {
-            new VaultConfig("work", "w", false, settings),
-            new VaultConfig("home", null, withDefault, settings),
+            new VaultConfig("work", "w", false, scope, settings),
+            new VaultConfig("home", null, withDefault, scope, settings),
         });
         return new Harness { ConfigLoader = () => cfg, TargetFactory = v => v.Name == "work" ? _work : _home };
     }
@@ -137,8 +137,8 @@ public class VaultSelectionTests
     [Fact]
     public async Task A_single_vault_needs_no_default_mark()
     {
-        var settings = Harness.DefaultConfig().Vaults[0].Infisical;
-        var h = new Harness { ConfigLoader = () => new(new[] { new VaultConfig("work", null, false, settings) }), TargetFactory = _ => _work };
+        var (scope, settings) = (Harness.DefaultConfig().Vaults[0].Scope, Harness.DefaultConfig().Vaults[0].Settings);
+        var h = new Harness { ConfigLoader = () => new(new[] { new VaultConfig("work", null, false, scope, settings) }), TargetFactory = _ => _work };
         Assert.Equal(0, await h.Run("list"));
         Assert.Contains("MY_KEY", h.IO.Out);
     }
