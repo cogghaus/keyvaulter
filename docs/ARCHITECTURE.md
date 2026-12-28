@@ -1,7 +1,8 @@
 # Architecture
 
 `kv` is one C# program on .NET 10. It runs for a single command, talks to the vault over HTTPS and
-exits. Yellow marks where the secret value travels.
+exits. Yellow marks where the secret value travels. The diagram shows Infisical; the other kinds of vault take its
+place.
 
 ![How a secret value moves from the terminal through the kv process to Infisical, and on copy through a helper process to the clipboard](architecture.svg)
 

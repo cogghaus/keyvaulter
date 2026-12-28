@@ -24,7 +24,9 @@ Windows. It holds no secrets; those go in the separate file that `credsPath` nam
 Kinds of vault in this version:
 
 <!-- generated:vault-types -->
+- `hashicorp-vault`
 - `infisical`
+- `openbao`
 <!-- /generated -->
 
 ### infisical
@@ -63,6 +65,87 @@ On Linux, run `chmod 600` on that file. Then check that kv can log in; this prin
 kv list
 ```
 
+### openbao
+
+```json
+{
+  "vaults": [
+    {
+      "name": "bao",
+      "alias": "b",
+      "type": "openbao",
+      "baseUrl": "https://bao.example.com:8200",
+      "mount": "secret",
+      "credsPath": "~/.config/keyvaulter/bao.env",
+      "folders": ["apps", "infra"],
+      "defaultFolder": "apps",
+      "defaultEnvironment": "prod",
+      "environments": ["prod", "dev"]
+    }
+  ]
+}
+```
+
+`mount` is a KV **version 2** secrets engine; version 1 does not work. A secret is stored at
+`mount/ENVIRONMENT/FOLDER/NAME`, for example `secret/prod/apps/MY_API_KEY`, in a field called `value`.
+
+kv logs in with AppRole. Save this policy as `kv.hcl`, with your own mount and environments:
+
+```hcl
+path "secret/data/prod/*"      { capabilities = ["create", "read", "update"] }
+path "secret/metadata/prod"    { capabilities = ["list"] }
+path "secret/metadata/prod/*"  { capabilities = ["list", "read", "delete"] }
+path "secret/data/dev/*"       { capabilities = ["create", "read", "update"] }
+path "secret/metadata/dev"     { capabilities = ["list"] }
+path "secret/metadata/dev/*"   { capabilities = ["list", "read", "delete"] }
+```
+
+Then create the login. These are `bao` commands; for HashiCorp Vault, write `vault` instead:
+
+```sh
+bao policy write kv kv.hcl
+bao auth enable approle
+bao write auth/approle/role/kv token_policies=kv token_ttl=10m
+bao read auth/approle/role/kv/role-id
+bao write -f auth/approle/role/kv/secret-id
+```
+
+The last two print the values for the credentials file:
+
+```text
+APPROLE_ROLE_ID=your-role-id
+APPROLE_SECRET_ID=your-secret-id
+```
+
+Good to know:
+
+- `kv rotate` keeps the old value as an earlier version, as OpenBao does for every write. `kv remove` deletes all
+  versions, and any other fields in that secret.
+- `kv rotate` and `kv copy` refuse a secret that has no field called `value`, since something else stored it.
+- Namespaces, and AppRole at another path than `approle`, are not supported yet.
+
+### hashicorp-vault
+
+HashiCorp Vault has the same API, so everything under [openbao](#openbao) applies. Only `type` differs:
+
+```json
+{
+  "vaults": [
+    {
+      "name": "vault",
+      "type": "hashicorp-vault",
+      "baseUrl": "https://vault.example.com:8200",
+      "mount": "secret",
+      "credsPath": "~/.config/keyvaulter/vault.env",
+      "folders": ["apps", "infra"],
+      "defaultFolder": "apps",
+      "defaultEnvironment": "prod",
+      "environments": ["prod", "dev"]
+    }
+  ]
+}
+```
+
 ## 3. Everyday use
 
 ```sh
@@ -88,7 +171,8 @@ openssl rand -base64 32 | kv add -n MY_API_KEY --stdin
 | `Config file not found` | Create the file from step 2, or set `KEYVAULTER_CONFIG` to where it is. |
 | `Credentials file ... could not be read` | Check that `credsPath` is right and that you own the file. |
 | `login failed: HTTP 401` | The client ID and secret do not belong together. Copy both again from the same Universal Auth page. |
-| `HTTP 403` | The login works, but it has no access to that project or folder. |
+| `AppRole login failed` | The role ID and secret ID do not belong together, or the secret ID has expired. |
+| `HTTP 403` | The login works, but it has no access to that project, path or folder. |
 | `already exists` | Use `kv rotate` to change it. |
 | A folder is missing from `kv list` | kv skips folders it cannot find, so check the spelling in `folders`. |
 | `the clipboard is not available` | There is no desktop session, for example over SSH. Use the prompt or `--stdin`. |

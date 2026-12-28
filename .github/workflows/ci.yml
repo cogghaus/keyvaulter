@@ -38,6 +38,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth xclip
           xvfb-run -a scripts/smoke-linux-clipboard.sh out/keyvaulter
+      - name: Use a real OpenBao server
+        run: |
+          image=openbao/openbao:2.7.4
+          for wait in 5 15 30 0; do # Docker Hub sometimes answers 502
+            if docker pull -q "$image"; then break; fi
+            sleep "$wait"
+          done
+          docker cp "$(docker create --pull never "$image")":/usr/bin/bao bao
+          scripts/smoke-openbao.sh out/keyvaulter ./bao
       - name: Install, upgrade and remove it with apt
         run: docker run --rm -e THROWAWAY=1 -v "$PWD:/src:ro" -w /src ubuntu:26.04 scripts/test-apt.sh out/keyvaulter
       - name: Check the shell scripts
