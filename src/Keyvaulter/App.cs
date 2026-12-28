@@ -70,6 +70,9 @@ public sealed class App
     /// <summary>Says which vault a line is about; empty when the config has only one.</summary>
     private string _vaultTag = "";
 
+    /// <summary>The heading of a list; null when the config has only one vault.</summary>
+    private string? _vaultName;
+
     public async Task<int> RunAsync(string[] args, CancellationToken ct = default)
     {
         // The hidden helper that clears the clipboard later: numbers only, no config, no output.
@@ -119,7 +122,7 @@ public sealed class App
         {
             var config = _loadConfig();
             var vault = config.Pick(p.VaultFlag);
-            if (config.Vaults.Count > 1) _vaultTag = $" vault={vault.Name}";
+            if (config.Vaults.Count > 1) (_vaultTag, _vaultName) = ($" vault={vault.Name}", vault.Name);
             cfg = vault.Scope;
             target = _createTarget(vault);
         }
@@ -208,6 +211,7 @@ public sealed class App
         IReadOnlyList<string> folders = p.Folder != null ? new[] { p.Folder } : cfg.Folders;
         var refs = await target.ListAsync(env, folders, ct);
 
+        if (_vaultName != null) _io.WriteOut($"{_vaultName} ({env})");
         foreach (var f in folders)
         {
             var names = refs.Where(r => r.Folder == f).Select(r => r.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();

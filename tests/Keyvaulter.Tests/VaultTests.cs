@@ -171,4 +171,16 @@ public class VaultSelectionTests
         Assert.Single(_home.Deletes);
         Assert.Empty(_work.Deletes);
     }
+
+    [Theory]
+    [InlineData("prod", "home (prod)")]
+    [InlineData("prod", "work (prod)", "-w")]
+    [InlineData("dev", "work (dev)", "-w", "-e", "dev")]
+    public async Task With_several_vaults_list_starts_with_the_vault_and_environment(string env, string heading, params string[] args)
+    {
+        var h = Two();
+        Assert.Equal(0, await h.Run(new[] { "list" }.Concat(args).ToArray()));
+        Assert.Equal(heading, h.IO.OutLines()[0]);
+        Assert.Equal(env == "prod", h.IO.OutLines().Contains("  MY_KEY")); // an empty environment still says where it looked
+    }
 }
