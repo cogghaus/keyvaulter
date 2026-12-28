@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 730" role="img" aria-label="How a secret value moves from the terminal through the kv process to Infisical, and on copy through a helper process to the clipboard"><style>svg{color:#111;--pl:#e4e4e0;--box:#fff;--hi:#ffe600;--bg:#fff;font-family:system-ui,'Segoe UI',Ubuntu,sans-serif}@media(prefers-color-scheme:dark){svg{color:#f2f2ee;--pl:#30302d;--box:#1a1a19;--hi:#8f8000;--bg:#1a1a19}}
+.bg{fill:var(--bg)}.box{fill:var(--box);stroke:currentColor;stroke-width:1.5}.ext{stroke-width:3}.plane{fill:var(--pl)}.ln{fill:none;stroke:currentColor;stroke-width:1.75}.hi{fill:none;stroke:var(--hi);stroke-width:13}text{fill:currentColor;font-size:13px}.t{font-size:15px;font-weight:600}.l{font-weight:500}</style>
+<rect class="bg" width="1180" height="730"/><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+<path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+</defs>
+<rect class="plane" x="270" y="130" width="630" height="410"/>
+<text class="l" x="290" y="156" text-anchor="start">kv process, runs for one command</text>
+<rect class="plane" x="490" y="600" width="230" height="110"/>
+<path class="ln" d="M210 205 L300 205" marker-end="url(#a)"/>
+<text class="l" x="250" y="195" text-anchor="middle">args</text>
+<path class="hi" d="M210 345 L300 345"/>
+<path class="ln" d="M210 345 L300 345" marker-end="url(#a)"/>
+<text class="l" x="250" y="330" text-anchor="middle">value</text>
+<path class="ln" d="M460 205 L480 205 L480 320 L510 320" marker-end="url(#a)"/>
+<path class="hi" d="M460 360 L510 360"/>
+<path class="ln" d="M460 360 L510 360" marker-end="url(#a)"/>
+<path class="ln" d="M605 90 L605 175" marker-end="url(#a)"/>
+<text class="l" x="615" y="118" text-anchor="start">vaults, folders</text>
+<path class="ln" d="M605 235 L605 295" marker-end="url(#a)"/>
+<path class="ln" d="M800 90 L800 295" marker-end="url(#a)"/>
+<text class="l" x="810" y="118" text-anchor="start">client ID and secret</text>
+<path class="hi" d="M700 345 L730 345"/>
+<path class="ln" d="M700 345 L730 345" marker-end="url(#a)" marker-start="url(#a)"/>
+<path class="hi" d="M870 345 L970 345"/>
+<path class="ln" d="M870 345 L970 345" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="l" x="935" y="330" text-anchor="middle">HTTPS</text>
+<path class="hi" d="M605 395 L605 450"/>
+<path class="ln" d="M605 395 L605 450" marker-end="url(#a)"/>
+<text class="l" x="615" y="428" text-anchor="start">copy only</text>
+<path class="hi" d="M605 510 L605 615"/>
+<path class="ln" d="M605 510 L605 615" marker-end="url(#a)"/>
+<text class="l" x="615" y="575" text-anchor="start">value on stdin (Linux path shown)</text>
+<path class="hi" d="M705 655 L970 655"/>
+<path class="ln" d="M705 655 L970 655" marker-end="url(#a)"/>
+<text class="l" x="845" y="640" text-anchor="middle">answers pastes, then clears</text>
+<rect class="box" x="20" y="170" width="190" height="70"/>
+<text class="t" x="115.0" y="192.0" text-anchor="middle">Command line</text>
+<text class="s" x="115.0" y="210.0" text-anchor="middle">add, rotate, list,</text>
+<text class="s" x="115.0" y="228.0" text-anchor="middle">remove, copy</text>
+<rect class="box" x="20" y="290" width="190" height="110"/>
+<text class="t" x="115.0" y="323.0" text-anchor="middle">Secret value</text>
+<text class="s" x="115.0" y="341.0" text-anchor="middle">hidden prompt, --stdin,</text>
+<text class="s" x="115.0" y="359.0" text-anchor="middle">--clip, or -v (warns,</text>
+<text class="s" x="115.0" y="377.0" text-anchor="middle">stays in shell history)</text>
+<rect class="box" x="300" y="175" width="160" height="60"/>
+<text class="t" x="380.0" y="201.0" text-anchor="middle">ArgParser</text>
+<text class="s" x="380.0" y="219.0" text-anchor="middle">flags and names</text>
+<rect class="box" x="300" y="310" width="160" height="70"/>
+<text class="t" x="380.0" y="341.0" text-anchor="middle">SystemConsoleIO</text>
+<text class="s" x="380.0" y="359.0" text-anchor="middle">no-echo input, output</text>
+<rect class="box" x="510" y="175" width="190" height="60"/>
+<text class="t" x="605.0" y="201.0" text-anchor="middle">ConfigLoader</text>
+<text class="s" x="605.0" y="219.0" text-anchor="middle">reads the vault list</text>
+<rect class="box" x="510" y="295" width="190" height="100"/>
+<text class="t" x="605.0" y="323.0" text-anchor="middle">App</text>
+<text class="s" x="605.0" y="341.0" text-anchor="middle">picks the vault, checks</text>
+<text class="s" x="605.0" y="359.0" text-anchor="middle">names and duplicates,</text>
+<text class="s" x="605.0" y="377.0" text-anchor="middle">scrubs messages</text>
+<rect class="box" x="730" y="295" width="140" height="100"/>
+<text class="t" x="800.0" y="323.0" text-anchor="middle">InfisicalClient</text>
+<text class="s" x="800.0" y="341.0" text-anchor="middle">logs in, writes,</text>
+<text class="s" x="800.0" y="359.0" text-anchor="middle">reads back</text>
+<text class="s" x="800.0" y="377.0" text-anchor="middle">to verify</text>
+<rect class="box" x="510" y="450" width="190" height="60"/>
+<text class="t" x="605.0" y="476.0" text-anchor="middle">Clipboard adapter</text>
+<text class="s" x="605.0" y="494.0" text-anchor="middle">Linux or Windows</text>
+<rect class="box" x="510" y="30" width="190" height="60"/>
+<text class="t" x="605.0" y="56.0" text-anchor="middle">config.json</text>
+<text class="s" x="605.0" y="74.0" text-anchor="middle">no secrets</text>
+<rect class="box" x="730" y="30" width="140" height="60"/>
+<text class="t" x="800.0" y="56.0" text-anchor="middle">creds.env</text>
+<text class="s" x="800.0" y="74.0" text-anchor="middle">login, kept apart</text>
+<rect class="box ext" x="970" y="295" width="190" height="100"/>
+<text class="t" x="1065.0" y="332.0" text-anchor="middle">Infisical server</text>
+<text class="s" x="1065.0" y="350.0" text-anchor="middle">project, environment,</text>
+<text class="s" x="1065.0" y="368.0" text-anchor="middle">folder</text>
+<rect class="box" x="505" y="615" width="200" height="80"/>
+<text class="t" x="605.0" y="642.0" text-anchor="middle">Clipboard helper</text>
+<text class="s" x="605.0" y="660.0" text-anchor="middle">separate process,</text>
+<text class="s" x="605.0" y="678.0" text-anchor="middle">outlives the command</text>
+<rect class="box ext" x="970" y="615" width="190" height="80"/>
+<text class="t" x="1065.0" y="642.0" text-anchor="middle">Desktop clipboard</text>
+<text class="s" x="1065.0" y="660.0" text-anchor="middle">marked so history</text>
+<text class="s" x="1065.0" y="678.0" text-anchor="middle">tools can skip it</text></svg>
