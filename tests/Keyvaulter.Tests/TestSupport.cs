@@ -203,14 +203,9 @@ public sealed class Harness
     public Func<VaultConfig, ISecretTarget>? TargetFactory { get; set; }
     public const string Version = "1.2.3";
 
-    public static KeyvaulterConfig DefaultConfig() => KeyvaulterConfig.Single(new InfisicalConfig(
-        "https://infisical.example.com",
-        "00000000-0000-0000-0000-000000000000",
-        "creds-placeholder.env",
-        new[] { "alpha", "beta" },
-        "alpha",
-        "prod",
-        new[] { "prod", "dev" }));
+    public static KeyvaulterConfig DefaultConfig() => KeyvaulterConfig.Single(
+        new VaultScope(new[] { "alpha", "beta" }, "alpha", "prod", new[] { "prod", "dev" }),
+        new InfisicalConfig("https://infisical.example.com", "00000000-0000-0000-0000-000000000000", "creds-placeholder.env"));
 
     public Task<int> Run(params string[] args)
     {

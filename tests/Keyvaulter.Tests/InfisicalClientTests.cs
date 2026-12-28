@@ -36,8 +36,7 @@ public class InfisicalClientTests
     private const string Project = "00000000-0000-0000-0000-000000000000";
 
     private static InfisicalConfig Cfg(string baseUrl = "https://infisical.example.com") => new(
-        baseUrl, Project, "creds-placeholder.env",
-        new[] { "alpha", "beta" }, "alpha", "prod", new[] { "prod", "dev" });
+        baseUrl, Project, "creds-placeholder.env");
 
     private static (InfisicalClient Client, FakeHandler Handler) Make(Func<Seen, HttpResponseMessage> respond, string baseUrl = "https://infisical.example.com")
     {

@@ -36,7 +36,9 @@ scripts/test-apt.sh <folder>/keyvaulter   # apt install/upgrade/remove; root, on
 
 | Path | What |
 |---|---|
-| `src/Keyvaulter/` | Console app (assembly `keyvaulter`): `App` (commands, exit codes), `ArgParser`, `Rules`, `Config`, `InfisicalClient`, `SystemConsoleIO`, `Program` (wiring). Clipboard: `Win32*` and `ProcessClearScheduler` on Windows; `X11Clipboard`, `ClipboardHolder` (the helper) and `HolderSecretClipboard` (starts it) on Linux |
+| `src/Keyvaulter/` | Console app (assembly `keyvaulter`): `App` (commands, exit codes), `ArgParser`, `Rules`, `Config`, `SystemConsoleIO`, `Program` (wiring). Clipboard: `Win32*` and `ProcessClearScheduler` on Windows; `X11Clipboard`, `ClipboardHolder` (the helper) and `HolderSecretClipboard` (starts it) on Linux |
+| `src/Keyvaulter/Vaults/` | What every vault shares (`ISecretTarget`, `VaultSettings`, `VaultSection`), `VaultTypes` (the table of kinds) and one folder per kind. New kind: `docs/ADDING-A-VAULT.md` |
+| `docs/USER-GUIDE.md`, `docs/ADDING-A-VAULT.md`, `skills/keyvaulter/SKILL.md` | Guides and the LLM skill. Never edit a `generated:` block by hand: `DocsTests` writes them from the code, and checks the examples |
 | `tests/Keyvaulter.Tests/` | xUnit tests and fakes (`TestSupport.cs`) |
 | `VERSION` | Single source of the version; the csproj reads it, `--version` prints it |
 | `config.example.json` | Placeholder config; the real one is outside the repo |

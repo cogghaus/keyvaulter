@@ -13,7 +13,11 @@ public sealed class SecretBackendException : Exception
     public SecretBackendException(string message, Exception inner) : base(message, inner) { }
 }
 
-/// <summary>A place secrets can be stored. Infisical is the only implementation today.</summary>
+/// <summary>A place secrets can be stored: one implementation per kind of vault (docs/ADDING-A-VAULT.md).</summary>
+/// <remarks>
+/// kv has already checked the name, folder and environment against the config. Exception messages carry only
+/// operation, name and HTTP status: never a value, a credential or a response body.
+/// </remarks>
 public interface ISecretTarget
 {
     /// <summary>Names only, for the given folders of one environment. Absent folders are skipped.</summary>

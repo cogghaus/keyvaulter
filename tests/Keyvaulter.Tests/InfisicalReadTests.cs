@@ -34,7 +34,7 @@ public class InfisicalReadTests
     private static (InfisicalClient Client, ScriptedHandler Handler) Make()
     {
         var handler = new ScriptedHandler();
-        var client = new InfisicalClient(new HttpClient(handler), Harness.DefaultConfig().Vaults[0].Infisical,
+        var client = new InfisicalClient(new HttpClient(handler), (InfisicalConfig)Harness.DefaultConfig().Vaults[0].Settings,
             new InfisicalCredentials("fake-client-id", "fake-client-secret"));
         return (client, handler);
     }

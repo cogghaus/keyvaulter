@@ -15,10 +15,7 @@ public static class Program
         var app = new App(
             new SystemConsoleIO(),
             () => ConfigLoader.Load(ConfigLoader.ResolvePath(Environment.GetEnvironmentVariable)),
-            vault => new InfisicalClient(
-                http,
-                vault.Infisical,
-                CredsFile.Load(ConfigLoader.ExpandPath(vault.Infisical.CredsPath, Environment.GetEnvironmentVariable))),
+            vault => vault.Settings.Open(new VaultServices(http, Environment.GetEnvironmentVariable)),
             () => DateTime.Now,
             VersionInfo.Current,
             OperatingSystem.IsWindows() ? new Win32SecretClipboard() : linuxClipboard,

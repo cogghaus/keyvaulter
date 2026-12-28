@@ -191,8 +191,7 @@ public class InfisicalListAllTests
         handler.Respond = seen => seen.Uri.AbsolutePath == "/api/v1/auth/universal-auth/login"
             ? FakeHandler.Json(HttpStatusCode.OK, $$"""{"accessToken":"{{Token}}","expiresIn":3600}""")
             : respond(seen);
-        var cfg = new InfisicalConfig("https://infisical.example.com", Project, "creds-placeholder.env",
-            new[] { "alpha", "beta" }, "alpha", "prod", new[] { "prod", "dev" });
+        var cfg = new InfisicalConfig("https://infisical.example.com", Project, "creds-placeholder.env");
         return (new InfisicalClient(new HttpClient(handler), cfg, new InfisicalCredentials("id-dummy", "secret-dummy")), handler);
     }
 
@@ -330,7 +329,7 @@ public class BaseUrlMustBeHttpsTests : IDisposable
     public void Https_base_url_is_accepted(string baseUrl)
     {
         var cfg = ConfigLoader.Load(ConfigWith(baseUrl));
-        Assert.Equal(baseUrl, cfg.Vaults[0].Infisical.BaseUrl);
+        Assert.Equal(baseUrl, ((InfisicalConfig)cfg.Vaults[0].Settings).BaseUrl);
     }
 
     [Fact]
@@ -352,9 +351,9 @@ public class CredsFileQuoteTests
     [InlineData("INFISICAL_CLIENT_ID = \"id-dummy\" \r\nINFISICAL_CLIENT_SECRET = 'secret-dummy' \r\n")]
     public void One_pair_of_matching_surrounding_quotes_is_stripped(string text)
     {
-        var c = CredsFile.Parse(text);
-        Assert.Equal("id-dummy", c.ClientId);
-        Assert.Equal("secret-dummy", c.ClientSecret);
+        var c = CredsFile.Parse(text, "INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET");
+        Assert.Equal("id-dummy", c["INFISICAL_CLIENT_ID"]);
+        Assert.Equal("secret-dummy", c["INFISICAL_CLIENT_SECRET"]);
     }
 
     [Theory]
@@ -364,13 +363,13 @@ public class CredsFileQuoteTests
     [InlineData("id-\"du\"mmy", "id-\"du\"mmy")]      // interior quotes are left alone
     public void Other_quote_shapes_are_kept_as_written(string raw, string expected)
     {
-        var c = CredsFile.Parse($"INFISICAL_CLIENT_ID={raw}\nINFISICAL_CLIENT_SECRET=secret-dummy\n");
-        Assert.Equal(expected, c.ClientId);
+        var c = CredsFile.Parse($"INFISICAL_CLIENT_ID={raw}\nINFISICAL_CLIENT_SECRET=secret-dummy\n", "INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET");
+        Assert.Equal(expected, c["INFISICAL_CLIENT_ID"]);
     }
 
     [Fact]
     public void A_value_that_is_only_a_pair_of_quotes_counts_as_missing()
     {
-        Assert.Throws<ConfigException>(() => CredsFile.Parse("INFISICAL_CLIENT_ID=\"\"\nINFISICAL_CLIENT_SECRET=secret-dummy\n"));
+        Assert.Throws<ConfigException>(() => CredsFile.Parse("INFISICAL_CLIENT_ID=\"\"\nINFISICAL_CLIENT_SECRET=secret-dummy\n", "INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET"));
     }
 }
