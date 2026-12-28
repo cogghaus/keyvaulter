@@ -311,6 +311,8 @@ A command continued over several lines with `\` can still be saved.
 
 ## Build and test
 
+How the parts fit together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ```sh
 dotnet build
 dotnet test tests/Keyvaulter.Tests/Keyvaulter.Tests.csproj
