@@ -59,6 +59,8 @@ scripts/test-apt.sh <folder>/keyvaulter   # apt install/upgrade/remove; root, on
   must join `VaultConfig.Reserved`.
 - `add` duplicate check = `ISecretTarget.ListAllAsync` (whole environment, one recursive call,
   `SecretRef.Folder` is "" for the root); `rotate` and `remove` still look in the configured folders.
+- TLS: `VaultConnection` makes one `HttpClient` per vault. With `caPath` only that file's authorities are trusted;
+  the callback there only explains a refusal and must never accept a certificate.
 - OpenBao/Vault: one secret per path (`ENV/FOLDER/NAME`, field `value`), KV version 2 only. Updates send every field
   back with `cas`; the policy in the user guide is what `scripts/smoke-openbao.sh` tests, so keep them together.
 - `--stdin` needs `IConsoleIO.IsInputRedirected`; `baseUrl` must be https; creds values lose one

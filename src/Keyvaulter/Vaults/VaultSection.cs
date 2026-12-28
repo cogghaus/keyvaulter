@@ -14,6 +14,9 @@ public sealed class VaultSection(JsonElement block, string where)
         throw Error($"{key} is missing or not a non-empty string.");
     }
 
+    /// <summary>An optional string: null when the key is absent.</summary>
+    public string? OptionalStr(string key) => block.TryGetProperty(key, out _) ? Str(key) : null;
+
     /// <summary>A required https:// URL.</summary>
     public string HttpsUrl(string key)
     {

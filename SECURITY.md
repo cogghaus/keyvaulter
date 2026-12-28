@@ -46,7 +46,8 @@ public issue for a vulnerability.
 ## Trust boundaries
 
 - Tool to vault: universal-auth (Infisical) or AppRole (OpenBao, HashiCorp Vault) login, then a token. After every write the value is read
-  back and compared. Only the configured folders and environments can be touched.
+  back and compared. The server's certificate and host name are always checked, against the system's authorities
+  or, with `caPath`, only against the ones in that file. There is no way to turn the check off. Only the configured folders and environments can be touched.
 - Tool to terminal and logs: the value is never printed. Names, lengths and a 12-hex fingerprint are.
 
 ## Known limits

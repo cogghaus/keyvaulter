@@ -20,7 +20,7 @@ public abstract record VaultSettings
     public abstract ISecretTarget Open(VaultServices services);
 }
 
-/// <summary>What a vault gets from kv: the shared HTTP client, and its credentials file.</summary>
+/// <summary>What a vault gets from kv: an HTTP client that trusts the right certificates, and its credentials file.</summary>
 public sealed record VaultServices(HttpClient Http, Func<string, string?> GetEnv)
 {
     /// <summary>The named values from a KEY=VALUE file. Throws ConfigException if one is missing or empty.</summary>
