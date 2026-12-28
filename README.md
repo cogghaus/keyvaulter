@@ -178,6 +178,8 @@ keyvaulter list -e dev
   OTHER_KEY
 ```
 
+With more than one vault in the config, a first line says which one this is, such as `infisical (dev)`.
+
 **remove** deletes a secret. You must type the name again at the prompt. For scripts, pass
 `--confirm NAME` (it must match `-n` exactly).
 
