@@ -48,12 +48,15 @@ public issue for a vulnerability.
 - Tool to vault: universal-auth (Infisical) or AppRole (OpenBao, HashiCorp Vault) login, then a token. After every write the value is read
   back and compared. The server's certificate and host name are always checked, against the system's authorities
   or, with `caPath`, only against the ones in that file. There is no way to turn the check off. Only the configured folders and environments can be touched.
-- Tool to terminal and logs: the value is never printed. Names, lengths and a 12-hex fingerprint are.
+- Tool to terminal and logs: the value is never printed. Errors do not repeat what was typed, in case it was a value
+  in the wrong place. Names, lengths and a 12-hex fingerprint are.
 
 ## Known limits
 
 - `-v VALUE` puts the value in shell history and the process command line. The tool warns; the
   hidden prompt is the default for that reason.
+- A value typed as the name for `add` is stored and printed as that name if it is well formed (capital letters,
+  digits and underscores). kv cannot tell the two apart.
 - `copy` leaves the value on the clipboard until the delay ends (default 30 seconds). Clipboard tools
   that ignore the exclusion formats or the mark can read it meanwhile, and a remote-desktop clipboard redirect
   may carry it. The value is briefly in process memory. If the machine sleeps the clear runs late,

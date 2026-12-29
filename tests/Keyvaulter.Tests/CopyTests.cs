@@ -228,7 +228,7 @@ public class CopyTests
         var code = await h.Run("copy", "-i", "MY_KEY");
 
         Assert.Equal(3, code);
-        Assert.Contains("MY_KEY", h.IO.Err);
+        Assert.Contains("no secret with that name", h.IO.Err);
         Assert.Equal("", h.IO.Out);
         AssertNothingCopied(h);
     }

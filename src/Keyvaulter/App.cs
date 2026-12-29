@@ -315,14 +315,15 @@ public sealed class App
             throw new RefusedException("name must be UPPER_SNAKE_CASE (A-Z, 0-9, underscore, starting with a letter).");
     }
 
+    // What was typed is never repeated: it could be a value in the wrong place.
     private static (string Folder, string Env) Scope(ParsedArgs p, VaultScope cfg)
     {
         var folder = p.Folder ?? cfg.DefaultFolder;
         var env = p.Environment ?? cfg.DefaultEnvironment;
         if (p.Folder != null && !cfg.Folders.Contains(folder))
-            throw new RefusedException($"folder '{folder}' is not in the configured folder list.");
+            throw new RefusedException($"the folder after -f is not in the configured folder list ({string.Join(", ", cfg.Folders)}).");
         if (!cfg.Environments.Contains(env))
-            throw new RefusedException($"environment '{env}' is not in the configured environment list.");
+            throw new RefusedException($"the environment after -e is not in the configured environment list ({string.Join(", ", cfg.Environments)}).");
         return (folder, env);
     }
 
@@ -337,7 +338,7 @@ public sealed class App
     {
         var found = await Find(target, env, cfg, name, ct);
         if (found.Count == 0)
-            throw new RefusedException($"{name} does not exist in {env}.");
+            throw new RefusedException($"no secret with that name exists in the configured folders ({env}).");
         if (wantFolder != null)
         {
             if (found.All(r => r.Folder != wantFolder))
