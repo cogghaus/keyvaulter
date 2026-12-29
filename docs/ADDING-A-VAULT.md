@@ -33,7 +33,7 @@ because it is the hard part and it cannot change later without breaking people's
 Create `src/Keyvaulter/Vaults/<Kind>/<Kind>Config.cs`: a record that derives from `VaultSettings`, with a
 `Read` method that takes your own keys from the vault block, and `Open`, which loads the credentials and
 makes the client. kv has already read the shared keys (`name`, `alias`, `default`, `folders`, `environments`
-and their defaults).
+and their defaults, `caPath`).
 
 `VaultSection` reads a key and reports a missing one by vault and key. Send credentials only to a URL that
 came through `HttpsUrl`. It offers:
@@ -42,6 +42,7 @@ came through `HttpsUrl`. It offers:
 - `Error(problem)`
 - `HttpsUrl(key)`
 - `List(key)`
+- `OptionalStr(key)`
 - `Str(key)`
 <!-- /generated -->
 
@@ -87,7 +88,7 @@ Rules that a review will hold you to:
 - **Never leak.** No value, credential or response body in an exception, not even as an inner exception.
 - **Verify every write.** Read the secret back and compare it before you report success.
 - **Use `VaultServices.Http`, wrapped in `VaultHttp`.** It has the timeout, turns network and JSON errors into safe
-  messages, and tests can replace it.
+  messages, and tests can replace it. It also applies `caPath`.
 - **Avoid new packages.** A plain HTTP client is easier to review than a vendor SDK in a tool that handles
   secrets. If you need one, explain why in the pull request.
 

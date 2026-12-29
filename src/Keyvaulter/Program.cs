@@ -10,12 +10,11 @@ public static class Program
 
         var linuxClipboard = OperatingSystem.IsLinux() ? new HolderSecretClipboard(HolderProcess.Start) : null;
 
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-
         var app = new App(
             new SystemConsoleIO(),
             () => ConfigLoader.Load(ConfigLoader.ResolvePath(Environment.GetEnvironmentVariable)),
-            vault => vault.Settings.Open(new VaultServices(http, Environment.GetEnvironmentVariable)),
+            vault => vault.Settings.Open(new VaultServices(
+                VaultConnection.Open(vault, Environment.GetEnvironmentVariable), Environment.GetEnvironmentVariable)),
             () => DateTime.Now,
             VersionInfo.Current,
             OperatingSystem.IsWindows() ? new Win32SecretClipboard() : linuxClipboard,

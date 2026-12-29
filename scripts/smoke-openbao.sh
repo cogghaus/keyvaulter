@@ -29,10 +29,10 @@ sed -n '/^```hcl$/,/^```$/p' "$(dirname "$0")/../docs/USER-GUIDE.md" | sed '/^``
   echo "APPROLE_SECRET_ID=$("$server" write -f -field=secret_id auth/approle/role/kv/secret-id)"
 } > "$tmp/creds.env"
 cat > "$tmp/config.json" <<J
-{"vaults": [{"name": "test", "type": "$type", "baseUrl": "$VAULT_ADDR", "mount": "secret", "credsPath": "$tmp/creds.env",
+{"vaults": [{"name": "test", "type": "$type", "baseUrl": "$VAULT_ADDR", "mount": "secret", "credsPath": "$tmp/creds.env", "caPath": "$VAULT_CACERT",
   "folders": ["apps", "apps/web"], "defaultFolder": "apps", "defaultEnvironment": "prod", "environments": ["prod", "dev", "other"]}]}
 J
-export KEYVAULTER_CONFIG="$tmp/config.json" SSL_CERT_FILE="$VAULT_CACERT"
+export KEYVAULTER_CONFIG="$tmp/config.json"
 
 fail() { echo "FAILED: $1"; cat "$tmp/out"; exit 1; }
 # run WANTED_EXIT DESCRIPTION ARGS... ; the value, if any, is on stdin
@@ -63,6 +63,8 @@ run 0 "remove" remove -n MY_KEY --confirm MY_KEY < /dev/null
 ! "$server" kv metadata get secret/prod/apps/MY_KEY > /dev/null 2>&1 || fail "remove left old versions behind"
 run 3 "remove refuses a missing secret" remove -n MY_KEY --confirm MY_KEY < /dev/null
 run 4 "an environment the policy does not cover" add -n MY_KEY -e other --stdin <<< "$one"; has "HTTP 403"
+sed 's/"caPath": "[^"]*",//' "$tmp/config.json" > "$tmp/no-ca.json"
+KEYVAULTER_CONFIG="$tmp/no-ca.json" run 4 "a certificate that is not trusted" list < /dev/null; has "set caPath"
 sed -i 's/^APPROLE_SECRET_ID=.*/APPROLE_SECRET_ID=wrong/' "$tmp/creds.env"
 run 4 "a wrong login" list < /dev/null;                            has "AppRole login failed: HTTP 4"
 echo "All checks passed on $("$server" version | head -1)"

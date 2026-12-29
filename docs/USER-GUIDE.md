@@ -146,6 +146,21 @@ HashiCorp Vault has the same API, so everything under [openbao](#openbao) applie
 }
 ```
 
+### If your server has a private certificate
+
+A server with a public certificate, such as one from Let's Encrypt, needs nothing here. Nor does one whose
+certificate authority your computer already trusts.
+
+Otherwise, get the authority's certificate from whoever runs the server. It is a text file that starts with
+`-----BEGIN CERTIFICATE-----`, and it is not a secret. Save it next to your config and name it in that vault's
+block, whatever its type:
+
+```text
+"caPath": "~/.config/keyvaulter/bao-ca.crt",
+```
+
+For this vault, kv then trusts only the authorities in that file. Other vaults and other programs are not affected.
+
 ## 3. Everyday use
 
 ```sh
@@ -173,6 +188,8 @@ openssl rand -base64 32 | kv add -n MY_API_KEY --stdin
 | `login failed: HTTP 401` | The client ID and secret do not belong together. Copy both again from the same Universal Auth page. |
 | `AppRole login failed` | The role ID and secret ID do not belong together, or the secret ID has expired. |
 | `HTTP 403` | The login works, but it has no access to that project, path or folder. |
+| `certificate is not trusted` | Set [caPath](#if-your-server-has-a-private-certificate), or check that it names the right authority. |
+| `certificate is for another host name` | Use the name that the certificate was made for in `baseUrl`. |
 | `already exists` | Use `kv rotate` to change it. |
 | A folder is missing from `kv list` | kv skips folders it cannot find, so check the spelling in `folders`. |
 | `the clipboard is not available` | There is no desktop session, for example over SSH. Use the prompt or `--stdin`. |

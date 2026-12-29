@@ -4,7 +4,8 @@ using System.Text.RegularExpressions;
 namespace Keyvaulter;
 
 /// <summary>One vault block of the config: how it is picked on the command line, and its settings.</summary>
-public sealed partial record VaultConfig(string Name, string? Alias, bool IsDefault, VaultScope Scope, VaultSettings Settings)
+/// <param name="CaPath">Certificates of the authorities to trust for this vault, or null for the system's.</param>
+public sealed partial record VaultConfig(string Name, string? Alias, bool IsDefault, VaultScope Scope, VaultSettings Settings, string? CaPath = null)
 {
     [GeneratedRegex("^[a-z][a-z0-9-]*\\z")]
     private static partial Regex NamePattern();
@@ -28,8 +29,8 @@ public sealed partial record VaultConfig(string Name, string? Alias, bool IsDefa
 public sealed record KeyvaulterConfig(IReadOnlyList<VaultConfig> Vaults)
 {
     /// <summary>The old config form: one "infisical" object, picked with -i / --infisical or with nothing.</summary>
-    public static KeyvaulterConfig Single(VaultScope scope, InfisicalConfig infisical) =>
-        new(new[] { new VaultConfig("infisical", "i", true, scope, infisical) });
+    public static KeyvaulterConfig Single(VaultScope scope, InfisicalConfig infisical, string? caPath = null) =>
+        new(new[] { new VaultConfig("infisical", "i", true, scope, infisical, caPath) });
 
     /// <summary>The vault for a flag, or the default one. Throws ConfigException, which never repeats the flag.</summary>
     public VaultConfig Pick(string? flag)
@@ -81,14 +82,14 @@ public static class ConfigLoader
         return Path.Combine(appData, "keyvaulter", "config.json");
     }
 
-    /// <summary>Expand credsPath: %VAR% everywhere, and a leading ~/ off Windows.</summary>
+    /// <summary>Expand credsPath or caPath: %VAR% everywhere, and a leading ~/ off Windows.</summary>
     public static string ExpandPath(string path, Func<string, string?> getEnv, bool? isWindows = null)
     {
         if (!(isWindows ?? OperatingSystem.IsWindows()) && path.StartsWith("~/", StringComparison.Ordinal))
         {
             var home = getEnv("HOME");
             if (string.IsNullOrWhiteSpace(home))
-                throw new ConfigException("HOME is not set, so ~ in credsPath cannot be expanded.");
+                throw new ConfigException("HOME is not set, so ~ in credsPath or caPath cannot be expanded.");
             path = home.TrimEnd('/') + path[1..];
         }
         return Environment.ExpandEnvironmentVariables(path);
@@ -133,7 +134,7 @@ public static class ConfigLoader
                 if (!hasOld || old.ValueKind != JsonValueKind.Object)
                     throw new ConfigException("Config is missing the \"vaults\" list.");
                 var section = new VaultSection(old, "infisical");
-                return KeyvaulterConfig.Single(section.Scope(), InfisicalConfig.Read(section));
+                return KeyvaulterConfig.Single(section.Scope(), InfisicalConfig.Read(section), section.OptionalStr("caPath"));
             }
             if (hasOld) throw new ConfigException("Config has both \"vaults\" and the older \"infisical\"; keep only \"vaults\".");
             if (vaults.ValueKind != JsonValueKind.Array || vaults.GetArrayLength() == 0)
@@ -177,7 +178,7 @@ public static class ConfigLoader
             if (isDefault && list.Any(o => o.IsDefault)) throw section.Error("only one vault can be the default.");
 
             var settings = read(section);
-            list.Add(new VaultConfig(name, alias, isDefault, section.Scope(), settings));
+            list.Add(new VaultConfig(name, alias, isDefault, section.Scope(), settings, section.OptionalStr("caPath")));
         }
         return list;
     }

@@ -120,6 +120,7 @@ Each entry in `vaults` is one vault:
 | `baseUrl` | Your Infisical server. Must be an `https://` URL; anything else is refused (exit 2), because the credentials are sent to it. |
 | `projectId` | The Infisical project (workspace) id |
 | `credsPath` | A `KEY=VALUE` file with `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` (a universal-auth machine identity). `%VAR%` is expanded, and on Linux a leading `~/`. On Linux, `chmod 600` this file. One pair of matching surrounding quotes around a value (`KEY="v"` or `KEY='v'`) is stripped. |
+| `caPath` | Optional, for every type: a PEM file with the certificate authority of a server that has a private certificate. For this vault only the authorities in it are then trusted. Expanded like `credsPath`. |
 | `folders` | The folders keyvaulter may touch. Anything else is refused. |
 | `defaultFolder` | Used when `-f` is not given. Must be in `folders`. |
 | `defaultEnvironment` | Used when `-e` is not given. Must be in `environments`. |
