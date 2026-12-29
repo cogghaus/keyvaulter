@@ -202,6 +202,55 @@ public class SecretLeakTests
         AssertNoLeak(h);
     }
 
+    /// <summary>A value that is also a well-formed name, as some access keys are.</summary>
+    private const string NameLike = "ABCD1234EFGH5678";
+
+    public static TheoryData<string[]> MistypedValues()
+    {
+        var data = new TheoryData<string[]>();
+        foreach (var value in new[] { Dummy.Secret, NameLike })
+        {
+            foreach (var command in new[] { "add", "rotate", "list", "remove", "copy" })
+            {
+                var start = command == "list" ? new[] { command } : new[] { command, "-n", "MY_KEY" };
+                data.Add(start.Concat(new[] { "-f", value }).ToArray());
+                data.Add(start.Concat(new[] { "-e", value }).ToArray());
+                data.Add(start.Concat(new[] { "--" + value }).ToArray());
+                data.Add(start.Concat(new[] { "--clear", value }).ToArray());
+                data.Add(start.Concat(new[] { "--confirm", value }).ToArray());
+                data.Add(new[] { command, value, "-n", "MY_KEY" });
+            }
+            foreach (var command in new[] { "rotate", "remove", "copy" }) data.Add(new[] { command, "-n", value });
+            data.Add(new[] { "copy", value });
+            data.Add(new[] { value });
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(MistypedValues))]
+    public async Task A_value_typed_in_the_wrong_place_is_not_echoed(string[] args)
+    {
+        var h = new Harness();
+        h.Target.Seed("prod", "alpha", "MY_KEY", Dummy.Other);
+        h.IO.Stdin.Enqueue(Dummy.Other);
+        Assert.NotEqual(0, await h.Run(args));
+
+        AssertNoLeak(h);
+        Assert.DoesNotContain(NameLike, h.IO.All);
+        Assert.NotEqual("", h.IO.Err); // it does say that something was wrong
+    }
+
+    [Fact]
+    public async Task A_refused_folder_or_environment_lists_the_ones_that_work()
+    {
+        var h = new Harness();
+        Assert.Equal(3, await h.Run("list", "-f", "nope"));
+        Assert.Contains("alpha, beta", h.IO.Err);
+        Assert.Equal(3, await h.Run("list", "-e", "nope"));
+        Assert.Contains("prod, dev", h.IO.Err);
+    }
+
     [Fact]
     public void Validation_messages_do_not_contain_the_value()
     {
